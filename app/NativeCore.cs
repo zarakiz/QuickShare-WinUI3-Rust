@@ -17,6 +17,10 @@ public sealed class PairedDevice
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("public_key_hex")] public string PublicKeyHex { get; set; } = "";
     [JsonPropertyName("paired_at_unix")] public ulong PairedAtUnix { get; set; }
+    [JsonPropertyName("mac_address")] public string MacAddress { get; set; } = "";
+    [JsonPropertyName("last_ip")] public string LastIp { get; set; } = "";
+
+    public string Subtitle => string.IsNullOrEmpty(MacAddress) ? Id : $"{MacAddress} ({LastIp})";
 }
 
 public sealed class NearbyDevice

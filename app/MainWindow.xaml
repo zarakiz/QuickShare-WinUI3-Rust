@@ -275,7 +275,7 @@
                                             <Grid ColumnDefinitions="*,Auto" Padding="4,6">
                                                 <StackPanel>
                                                     <TextBlock Text="{x:Bind Name}" FontWeight="Medium"/>
-                                                    <TextBlock Text="{x:Bind Id}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
                                                 <Button Grid.Column="1" Content="移除" Tag="{x:Bind Id}" Click="RemovePairedBtn_Click"/>
                                             </Grid>
@@ -283,6 +283,14 @@
                                     </ListView.ItemTemplate>
                                 </ListView>
                                 <TextBlock x:Name="NoPairedText" Text="目前沒有已配對的裝置" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="開機自動啟動" FontSize="13" FontWeight="SemiBold"/>
+                                <ToggleSwitch x:Name="AutoStartToggle"
+                                              OnContent="已開啟（登入 Windows 時自動啟動）"
+                                              OffContent="已關閉"
+                                              Toggled="AutoStartToggle_Toggled"/>
                             </StackPanel>
 
                             <StackPanel Spacing="4">

@@ -1,3 +1,4 @@
+use crate::arp::resolve_mac_for_ip;
 use crate::ble::BleAdvertiser;
 use crate::config::{now_unix, AppConfig, PairedDevice, VisibilityMode};
 use crate::discovery::{
@@ -243,14 +244,25 @@ impl Engine {
             .map(|d| d.list_devices())
             .unwrap_or_default();
         for d in &mut nearby {
-            if let Some(pd) = cfg
-                .paired_devices
-                .iter()
-                .find(|p| p.id == d.id || (!d.name.is_empty() && p.name == d.name))
-            {
+            let mac = if is_private_lan_ip(&d.ip) {
+                resolve_mac_for_ip(&d.ip)
+            } else {
+                None
+            };
+            if cfg.is_paired_verified(&d.id, Some(&d.name), mac.as_deref()) {
                 d.is_paired = true;
-                if d.name.starts_with("Android 裝置") && !pd.name.is_empty() {
-                    d.name = pd.name.clone();
+            } else if let Some(m) = mac.as_deref() {
+                if let Some(pd) = cfg
+                    .paired_devices
+                    .iter()
+                    .find(|p| !p.mac_address.is_empty() && p.mac_address.eq_ignore_ascii_case(m))
+                {
+                    d.is_paired = true;
+                    if d.name.starts_with("Android 裝置") && !pd.name.is_empty() {
+                        d.name = pd.name.clone();
+                    }
+                } else {
+                    d.is_paired = false;
                 }
             } else {
                 d.is_paired = false;
@@ -411,7 +423,11 @@ impl Engine {
             .unwrap()
             .insert(transfer_id.clone(), cancel_flag.clone());
 
-        let is_paired = self.config.lock().unwrap().is_paired(&target_id, None);
+        let is_paired = self
+            .config
+            .lock()
+            .unwrap()
+            .is_paired_verified(&target_id, Some(&target_name), None);
         *self.active_transfer.lock().unwrap() = Some(TransferSnapshot {
             transfer_id: transfer_id.clone(),
             direction: TransferDirection::Outgoing,
@@ -751,13 +767,19 @@ impl Engine {
             if cleaned.is_empty() { "Android 裝置".to_string() } else { cleaned }
         });
 
+        let peer_ip = stream
+            .peer_addr()
+            .map(|a| a.ip().to_string())
+            .unwrap_or_default();
+        let peer_mac = resolve_mac_for_ip(&peer_ip);
+
         let (allowed, is_paired, save_dir) = {
             let mut cfg = self.config.lock().unwrap();
             let expired = cfg.enforce_ten_min_timeout(now_unix());
             if expired {
                 let _ = cfg.save(&self.config_path);
             }
-            let paired = cfg.is_paired(&peer_id, Some(&peer_name));
+            let paired = cfg.is_paired_verified(&peer_id, Some(&peer_name), peer_mac.as_deref());
             let ok = match cfg.visibility_mode {
                 VisibilityMode::PairedDevices => paired,
                 VisibilityMode::Everyone | VisibilityMode::EveryoneTenMinutes => true,
@@ -999,7 +1021,14 @@ impl Engine {
                         }
                         if pair_device {
                             let mut cfg = self.config.lock().unwrap();
-                            cfg.upsert_paired_device(peer_id.clone(), peer_name.clone(), String::new(), now_unix());
+                            cfg.upsert_paired_device(
+                                peer_id.clone(),
+                                peer_name.clone(),
+                                String::new(),
+                                peer_mac.clone().unwrap_or_default(),
+                                peer_ip.clone(),
+                                now_unix(),
+                            );
                             let _ = cfg.save(&self.config_path);
                         }
                         self.update_transfer_status(&transfer_id, TransferStatus::Transferring, None);

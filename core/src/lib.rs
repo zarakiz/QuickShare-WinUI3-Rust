@@ -1,3 +1,4 @@
+pub mod arp;
 pub mod ble;
 pub mod config;
 pub mod discovery;

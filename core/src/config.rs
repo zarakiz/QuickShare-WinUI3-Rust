@@ -31,6 +31,10 @@ pub struct PairedDevice {
     pub name: String,
     pub public_key_hex: String,
     pub paired_at_unix: u64,
+    #[serde(default)]
+    pub mac_address: String,
+    #[serde(default)]
+    pub last_ip: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,19 +150,54 @@ impl AppConfig {
         0
     }
 
-    pub fn is_paired(&self, device_id: &str, device_name: Option<&str>) -> bool {
+    pub fn is_paired_verified(
+        &self,
+        device_id: &str,
+        device_name: Option<&str>,
+        peer_mac: Option<&str>,
+    ) -> bool {
         self.paired_devices.iter().any(|d| {
+            // If both sides have a MAC address, require BOTH MAC and name to match (prevents name spoofing).
+            if let Some(mac) = peer_mac.filter(|m| !m.is_empty()) {
+                if !d.mac_address.is_empty() {
+                    let name_ok = device_name
+                        .map(|n| !n.is_empty() && d.name == n)
+                        .unwrap_or(true);
+                    return d.mac_address.eq_ignore_ascii_case(mac) && name_ok;
+                }
+            }
+            // Fallback for loopback / unit tests where ARP MAC is unavailable: match exact device_id.
             d.id == device_id
-                || device_name
-                    .map(|n| !n.is_empty() && d.name == n)
-                    .unwrap_or(false)
         })
     }
 
-    pub fn upsert_paired_device(&mut self, id: String, name: String, public_key_hex: String, now: u64) {
-        if let Some(existing) = self.paired_devices.iter_mut().find(|d| d.id == id) {
+    pub fn upsert_paired_device(
+        &mut self,
+        id: String,
+        name: String,
+        public_key_hex: String,
+        mac_address: String,
+        last_ip: String,
+        now: u64,
+    ) {
+        let existing = if !mac_address.is_empty() {
+            self.paired_devices
+                .iter_mut()
+                .find(|d| d.mac_address.eq_ignore_ascii_case(&mac_address) || (d.mac_address.is_empty() && d.name == name))
+        } else {
+            self.paired_devices.iter_mut().find(|d| d.id == id)
+        };
+
+        if let Some(existing) = existing {
+            existing.id = id;
             existing.name = name;
             existing.public_key_hex = public_key_hex;
+            if !mac_address.is_empty() {
+                existing.mac_address = mac_address;
+            }
+            if !last_ip.is_empty() {
+                existing.last_ip = last_ip;
+            }
             existing.paired_at_unix = now;
         } else {
             self.paired_devices.push(PairedDevice {
@@ -166,6 +205,8 @@ impl AppConfig {
                 name,
                 public_key_hex,
                 paired_at_unix: now,
+                mac_address,
+                last_ip,
             });
         }
     }

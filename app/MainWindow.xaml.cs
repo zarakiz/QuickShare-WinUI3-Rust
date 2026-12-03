@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Win32;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -83,6 +84,7 @@ public sealed partial class MainWindow : Window
 
         _suppressVisEvent = true;
         DebugModeToggle.IsOn = snap.DebugLogging;
+        AutoStartToggle.IsOn = IsAutoStartEnabled();
         _suppressVisEvent = false;
 
         UpdateTransferUI(snap.ActiveTransfer);
@@ -339,5 +341,47 @@ public sealed partial class MainWindow : Window
     {
         if (_suppressVisEvent) return;
         NativeCore.qs_set_debug_logging(DebugModeToggle.IsOn);
+    }
+
+    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string AppRunValueName = "QuickShareClone";
+
+    private static bool IsAutoStartEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false);
+            return key?.GetValue(AppRunValueName) is string val && !string.IsNullOrEmpty(val);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressVisEvent) return;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true);
+            if (key == null) return;
+            if (AutoStartToggle.IsOn)
+            {
+                var exePath = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exePath))
+                {
+                    key.SetValue(AppRunValueName, $"\"{exePath}\"");
+                }
+            }
+            else
+            {
+                key.DeleteValue(AppRunValueName, false);
+            }
+        }
+        catch
+        {
+            // Ignore registry errors gracefully
+        }
     }
 }

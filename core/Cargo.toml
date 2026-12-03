@@ -31,4 +31,5 @@ windows = { version = "0.58", features = [
     "Storage_Streams",
     "Foundation",
     "Foundation_Collections",
+    "Win32_NetworkManagement_IpHelper",
 ] }
