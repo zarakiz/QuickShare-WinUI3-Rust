@@ -37,6 +37,10 @@ pub struct PairedDevice {
     pub last_ip: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub device_id: String,
@@ -47,6 +51,8 @@ pub struct AppConfig {
     pub paired_devices: Vec<PairedDevice>,
     #[serde(default)]
     pub debug_logging: bool,
+    #[serde(default = "default_true")]
+    pub auto_accept_paired: bool,
 }
 
 pub fn now_unix() -> u64 {
@@ -89,6 +95,7 @@ impl AppConfig {
             ten_min_expires_at_unix: None,
             paired_devices: Vec::new(),
             debug_logging: false,
+            auto_accept_paired: true,
         };
         let _ = cfg.save(path);
         cfg

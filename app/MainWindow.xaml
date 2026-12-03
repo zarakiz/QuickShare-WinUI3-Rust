@@ -293,6 +293,16 @@
                             </StackPanel>
 
                             <StackPanel Spacing="4">
+                                <TextBlock Text="已配對裝置自動接收" FontSize="13" FontWeight="SemiBold"/>
+                                <ToggleSwitch x:Name="AutoAcceptPairedToggle"
+                                              OnContent="已開啟（免按確認直接接收）"
+                                              OffContent="已關閉（仍需確認 PIN 碼）"
+                                              Toggled="AutoAcceptPairedToggle_Toggled"/>
+                                <TextBlock Text="若處於公共或共用 Wi-Fi 環境，建議關閉以避免區域網路冒充風險"
+                                           FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
                                 <TextBlock Text="開機自動啟動" FontSize="13" FontWeight="SemiBold"/>
                                 <ToggleSwitch x:Name="AutoStartToggle"
                                               OnContent="已開啟（登入 Windows 時自動啟動）"

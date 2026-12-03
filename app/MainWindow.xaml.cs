@@ -129,6 +129,7 @@ public sealed partial class MainWindow : Window
 
         _suppressVisEvent = true;
         DebugModeToggle.IsOn = snap.DebugLogging;
+        AutoAcceptPairedToggle.IsOn = snap.AutoAcceptPaired;
         AutoStartToggle.IsOn = IsAutoStartEnabled();
         _suppressVisEvent = false;
 
@@ -336,6 +337,12 @@ public sealed partial class MainWindow : Window
     {
         if (_suppressVisEvent) return;
         NativeCore.qs_set_debug_logging(DebugModeToggle.IsOn);
+    }
+
+    private void AutoAcceptPairedToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressVisEvent) return;
+        NativeCore.qs_set_auto_accept_paired(AutoAcceptPairedToggle.IsOn);
     }
 
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";

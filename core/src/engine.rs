@@ -76,6 +76,7 @@ pub struct EngineSnapshot {
     pub visibility_mode: VisibilityMode,
     pub remaining_ten_min_seconds: u64,
     pub debug_logging: bool,
+    pub auto_accept_paired: bool,
     pub paired_devices: Vec<PairedDevice>,
     pub nearby_devices: Vec<NearbyDevice>,
     pub transfers: Vec<TransferSnapshot>,
@@ -297,6 +298,7 @@ impl Engine {
             visibility_mode: cfg.visibility_mode,
             remaining_ten_min_seconds: cfg.remaining_ten_min_seconds(now),
             debug_logging: cfg.debug_logging,
+            auto_accept_paired: cfg.auto_accept_paired,
             paired_devices: cfg.paired_devices.clone(),
             nearby_devices: nearby,
             transfers,
@@ -355,6 +357,15 @@ impl Engine {
         {
             let mut cfg = self.config.lock().unwrap();
             cfg.debug_logging = enabled;
+            let _ = cfg.save(&self.config_path);
+        }
+        self.emit_snapshot();
+    }
+
+    pub fn set_auto_accept_paired(&self, enabled: bool) {
+        {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.auto_accept_paired = enabled;
             let _ = cfg.save(&self.config_path);
         }
         self.emit_snapshot();
@@ -981,7 +992,8 @@ impl Engine {
                         transfer_id_opt = Some(transfer_id.clone());
                         cancel_flag_opt = Some(cancel_flag);
 
-                        let (accepted, pair_device) = if is_paired {
+                        let auto_accept = is_paired && self.config.lock().unwrap().auto_accept_paired;
+                        let (accepted, pair_device) = if auto_accept {
                             self.upsert_transfer(TransferSnapshot {
                                 transfer_id: transfer_id.clone(),
                                 direction: TransferDirection::Incoming,

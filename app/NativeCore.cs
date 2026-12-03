@@ -94,6 +94,7 @@ public sealed class EngineSnapshot
     [JsonPropertyName("visibility_mode")] public string VisibilityModeRaw { get; set; } = "paired_devices";
     [JsonPropertyName("remaining_ten_min_seconds")] public ulong RemainingTenMinSeconds { get; set; }
     [JsonPropertyName("debug_logging")] public bool DebugLogging { get; set; }
+    [JsonPropertyName("auto_accept_paired")] public bool AutoAcceptPaired { get; set; } = true;
     [JsonPropertyName("paired_devices")] public List<PairedDevice> PairedDevices { get; set; } = new();
     [JsonPropertyName("nearby_devices")] public List<NearbyDevice> NearbyDevices { get; set; } = new();
     [JsonPropertyName("transfers")] public List<TransferSnapshot> Transfers { get; set; } = new();
@@ -136,6 +137,9 @@ public static class NativeCore
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern bool qs_set_debug_logging(bool enabled);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern bool qs_set_auto_accept_paired(bool enabled);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern bool qs_remove_paired_device([MarshalAs(UnmanagedType.LPUTF8Str)] string deviceId);
