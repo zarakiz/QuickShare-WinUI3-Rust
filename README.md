@@ -27,8 +27,15 @@
 * [Rust toolchain](https://rustup.rs/)（含 MSVC Build Tools）
 * [.NET 8+ SDK](https://dotnet.microsoft.com/) 與 Windows App SDK
 
-## 編譯步驟
+## 編譯與打包
 
+### 方式一：一鍵測試、建置並打包 ZIP
+```powershell
+.\scripts\build-release.ps1
+```
+完成後會在 `dist\QuickShareClone-win-x64.zip` 產生可攜式發行包（內含 `QuickShareClone.App.exe`、`quickshare_core.dll` 與防火牆設定腳本）。
+
+### 方式二：手動分步編譯
 ```powershell
 # 1. 測試並編譯 Rust 核心 DLL
 cargo test --manifest-path core\Cargo.toml
@@ -40,11 +47,10 @@ dotnet restore app\QuickShareClone.App.csproj -r win-x64
 dotnet build app\QuickShareClone.App.csproj --no-restore -c Release -p:Platform=x64
 ```
 
-編譯完成後的執行檔位於：
-`app\bin\x64\Release\net8.0-windows10.0.19041.0\QuickShareClone.App.exe`
+也可以直接從本倉庫的 **GitHub Actions** 頁面下載最新自動建置的 `QuickShareClone-win-x64` Artifact。
 
 ## 注意事項與防火牆設定
 
 1. 手機與電腦需處於**同一個區域網路（Wi-Fi）**，且建議開啟電腦藍牙以獲得最佳探索體驗。
-2. 首次執行時請允許 Windows Defender 防火牆放行 `QuickShareClone.App.exe` 的連入連線（私人／公用網路），否則手機端會無法連入電腦 TCP 連接埠。
+2. 首次執行時請允許 Windows Defender 防火牆放行 `QuickShareClone.App.exe` 的連入連線（或以系統管理員執行 `scripts\setup-firewall.ps1` 一鍵放行），否則手機端會無法連入電腦 TCP 連接埠。
 3. 若需開啟底層封包除錯日誌，可直接於程式右上角「**設定 → 偵錯模式**」切換開關，日誌會寫入 `%LOCALAPPDATA%\QuickShareClone\debug.log`。

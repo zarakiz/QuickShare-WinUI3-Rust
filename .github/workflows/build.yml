@@ -1,0 +1,47 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Rust test & build
+        run: |
+          cargo test --manifest-path core/Cargo.toml
+          cargo build --release --manifest-path core/Cargo.toml
+          Copy-Item core/target/release/quickshare_core.dll app/quickshare_core.dll -Force
+
+      - name: Restore & build WinUI 3 (x64)
+        run: |
+          dotnet restore app/QuickShareClone.App.csproj -r win-x64
+          dotnet build app/QuickShareClone.App.csproj --no-restore -c Release -p:Platform=x64
+
+      - name: Package portable zip
+        run: |
+          $outDir = "app/bin/x64/Release/net8.0-windows10.0.19041.0"
+          Copy-Item scripts/setup-firewall.ps1 "$outDir/setup-firewall.ps1" -Force
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Compress-Archive -Path "$outDir/*" -DestinationPath dist/QuickShareClone-win-x64.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickShareClone-win-x64
+          path: dist/QuickShareClone-win-x64.zip
