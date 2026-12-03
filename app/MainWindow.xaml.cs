@@ -14,8 +14,13 @@ public sealed partial class MainWindow : Window
 {
     private readonly NativeCore.StateCallback _callbackDelegate;
     private readonly List<string> _stagedPaths = new();
+    private readonly TrayIcon _trayIcon;
     private EngineSnapshot? _lastSnapshot;
     private bool _suppressVisEvent;
+    private bool _reallyExit;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     public MainWindow()
     {
@@ -23,16 +28,57 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(iconPath))
+        {
+            AppWindow.SetIcon(iconPath);
+        }
+
+        _trayIcon = new TrayIcon(
+            iconPath,
+            onShow: () => DispatcherQueue.TryEnqueue(ShowAndActivate),
+            onSetMode: mode => DispatcherQueue.TryEnqueue(() => NativeCore.qs_set_visibility((byte)mode)),
+            onExit: () => DispatcherQueue.TryEnqueue(ExitApplication)
+        );
+
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!_reallyExit)
+            {
+                args.Cancel = true;
+                AppWindow.Hide();
+            }
+        };
+
         _callbackDelegate = OnEngineStateChanged;
         NativeCore.qs_init(_callbackDelegate);
 
-        Closed += (_, _) => NativeCore.qs_shutdown();
+        Closed += (_, _) =>
+        {
+            _trayIcon.Dispose();
+            NativeCore.qs_shutdown();
+        };
 
         var initial = NativeCore.GetSnapshot();
         if (initial != null)
         {
             ApplySnapshot(initial);
         }
+    }
+
+    private void ShowAndActivate()
+    {
+        AppWindow.Show();
+        Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(this));
+    }
+
+    private void ExitApplication()
+    {
+        _reallyExit = true;
+        _trayIcon.Dispose();
+        NativeCore.qs_shutdown();
+        Close();
     }
 
     private void OnEngineStateChanged(IntPtr jsonPtr)
@@ -50,6 +96,7 @@ public sealed partial class MainWindow : Window
     private void ApplySnapshot(EngineSnapshot snap)
     {
         _lastSnapshot = snap;
+        _trayIcon.SetCurrentMode(snap.Mode);
         DeviceNameText.Text = snap.DeviceName;
 
         _suppressVisEvent = true;
