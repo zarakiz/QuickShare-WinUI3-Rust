@@ -23,11 +23,16 @@ use std::time::{Duration, Instant};
 use tokio::fs::{self, File};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Semaphore};
 use uuid::Uuid;
 use walkdir::WalkDir;
 
 const CHUNK_SIZE: usize = 512 * 1024;
+const MAX_CONCURRENT_INCOMING: usize = 16;
+const HANDSHAKE_TIMEOUT_SECS: u64 = 15;
+const IO_TIMEOUT_SECS: u64 = 60;
+const MAX_BYTES_PAYLOAD: usize = 1024 * 1024;
+const MAX_BYTES_BUFFERS: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -182,14 +187,21 @@ impl Engine {
         })?;
         *engine.discovery.lock().unwrap() = Some(disc);
 
-        // TCP accept loop
+        // TCP accept loop with concurrency cap
         let eng_accept = Arc::downgrade(&engine);
+        let conn_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_INCOMING));
         engine.runtime.spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((stream, _addr)) => {
+                        let Ok(permit) = conn_semaphore.clone().try_acquire_owned() else {
+                            debug_log("accept_loop: max concurrent incoming connections reached, dropping");
+                            drop(stream);
+                            continue;
+                        };
                         if let Some(eng) = eng_accept.upgrade() {
                             tokio::spawn(async move {
+                                let _permit = permit;
                                 eng.handle_incoming(stream).await;
                             });
                         } else {
@@ -780,8 +792,13 @@ impl Engine {
 
     async fn handle_incoming(self: Arc<Self>, mut stream: TcpStream) {
         debug_log("handle_incoming: new TCP connection");
-        let Ok(req_raw) = read_frame(&mut stream).await else {
-            debug_log("handle_incoming: failed to read ConnectionRequest");
+        let Ok(Ok(req_raw)) = tokio::time::timeout(
+            Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
+            read_frame(&mut stream),
+        )
+        .await
+        else {
+            debug_log("handle_incoming: failed or timed out reading ConnectionRequest");
             return;
         };
         let Ok(req_frame) = OfflineFrame::decode(req_raw.as_slice()) else {
@@ -827,17 +844,31 @@ impl Engine {
             (ok, paired, cfg.save_dir.clone())
         };
 
-        let mut session = match D2DSession::handshake_responder(&mut stream).await {
-            Ok(s) => s,
-            Err(e) => {
+        let mut session = match tokio::time::timeout(
+            Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
+            D2DSession::handshake_responder(&mut stream),
+        )
+        .await
+        {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => {
                 debug_log(&format!("handle_incoming: UKEY2 failed: {e}"));
+                return;
+            }
+            Err(_) => {
+                debug_log("handle_incoming: UKEY2 timed out");
                 return;
             }
         };
         debug_log(&format!("handle_incoming: UKEY2 ok, pin={}", session.pin_code));
 
         // Plaintext ConnectionResponse
-        let Ok(_) = read_frame(&mut stream).await else {
+        let Ok(Ok(_)) = tokio::time::timeout(
+            Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
+            read_frame(&mut stream),
+        )
+        .await
+        else {
             return;
         };
         let my_resp = OfflineFrame {
@@ -860,13 +891,13 @@ impl Engine {
             return;
         }
 
-        // Reactive OfflineFrame loop (matching quick_share_receiver)
+        // Reactive OfflineFrame loop (matching quick_share_receiver) with strict bounds & timeouts
         let mut bytes_buffers: HashMap<i64, Vec<u8>> = HashMap::new();
         let mut paired_done = false;
         let mut transfer_id_opt: Option<String> = None;
         let mut cancel_flag_opt: Option<Arc<AtomicBool>> = None;
-        let mut payload_map: HashMap<i64, String> = HashMap::new();
-        let mut open_files: HashMap<i64, BufWriter<File>> = HashMap::new();
+        let mut expected_files_meta: HashMap<i64, (String, u64)> = HashMap::new();
+        let mut open_files: HashMap<i64, (BufWriter<File>, u64, u64)> = HashMap::new();
         let mut tracker = SpeedTracker::new();
         let mut total_bytes: u64 = 0;
         let mut recv_total: u64 = 0;
@@ -884,13 +915,27 @@ impl Engine {
                     break;
                 }
             }
-            let frame = match recv_encrypted_offline(&mut stream, &mut session).await {
-                Ok(f) => f,
-                Err(e) => {
+            let frame = match tokio::time::timeout(
+                Duration::from_secs(IO_TIMEOUT_SECS),
+                recv_encrypted_offline(&mut stream, &mut session),
+            )
+            .await
+            {
+                Ok(Ok(f)) => f,
+                Ok(Err(e)) => {
                     debug_log(&format!("handle_incoming: recv_encrypted_offline ended: {e}"));
                     if let Some(tid) = &transfer_id_opt {
                         if files_done < expected_files {
                             self.update_transfer_status(tid, TransferStatus::Failed, Some(e));
+                        }
+                    }
+                    break;
+                }
+                Err(_) => {
+                    debug_log("handle_incoming: read timed out");
+                    if let Some(tid) = &transfer_id_opt {
+                        if files_done < expected_files {
+                            self.update_transfer_status(tid, TransferStatus::Failed, Some("連線讀取逾時".into()));
                         }
                     }
                     break;
@@ -936,8 +981,16 @@ impl Engine {
             let body = chunk.body.unwrap_or_default();
 
             if ptype == 1 {
-                // BYTES (SharingFrame)
+                // BYTES (SharingFrame) with memory cap
+                if !bytes_buffers.contains_key(&pid) && bytes_buffers.len() >= MAX_BYTES_BUFFERS {
+                    debug_log("handle_incoming: too many concurrent BYTES buffers");
+                    break;
+                }
                 let buf = bytes_buffers.entry(pid).or_default();
+                if buf.len().saturating_add(body.len()) > MAX_BYTES_PAYLOAD {
+                    debug_log("handle_incoming: BYTES payload exceeded 1 MB cap");
+                    break;
+                }
                 buf.extend_from_slice(&body);
                 if (flags & 1) != 0 {
                     let msg_bytes = bytes_buffers.remove(&pid).unwrap_or_default();
@@ -982,7 +1035,8 @@ impl Engine {
                         total_bytes = files.iter().map(|f| f.size.unwrap_or(0).max(0) as u64).sum();
                         for f in &files {
                             if let (Some(fpid), Some(name)) = (f.payload_id, f.name.clone()) {
-                                payload_map.insert(fpid, name);
+                                let sz = f.size.unwrap_or(0).max(0) as u64;
+                                expected_files_meta.insert(fpid, (name, sz));
                             }
                         }
 
@@ -1076,13 +1130,12 @@ impl Engine {
                     }
                 }
             } else if ptype == 2 {
-                // FILE
+                // FILE with strict payload_id, offset, and declared size enforcement
                 let Some(transfer_id) = transfer_id_opt.as_ref() else { continue };
-                let name = payload_map
-                    .get(&pid)
-                    .cloned()
-                    .or(header.file_name)
-                    .unwrap_or_else(|| format!("file_{pid}"));
+                let Some((name, declared_size)) = expected_files_meta.get(&pid).cloned() else {
+                    self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("收到未經核准的檔案識別碼".into()));
+                    break;
+                };
 
                 if !open_files.contains_key(&pid) {
                     match safe_unique_dest(&save_root, &name).await {
@@ -1092,7 +1145,7 @@ impl Engine {
                             }
                             match File::create(&dest).await {
                                 Ok(f) => {
-                                    open_files.insert(pid, BufWriter::with_capacity(2 * 1024 * 1024, f));
+                                    open_files.insert(pid, (BufWriter::with_capacity(2 * 1024 * 1024, f), 0, declared_size));
                                 }
                                 Err(e) => {
                                     self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("建立檔案失敗: {e}")));
@@ -1107,13 +1160,26 @@ impl Engine {
                     }
                 }
 
+                let chunk_offset = chunk.offset.unwrap_or(-1);
+                let Some((writer, received_bytes, max_size)) = open_files.get_mut(&pid) else {
+                    continue;
+                };
+
                 if !body.is_empty() {
-                    if let Some(f) = open_files.get_mut(&pid) {
-                        if let Err(e) = f.write_all(&body).await {
-                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入失敗: {e}")));
-                            break;
-                        }
+                    if chunk_offset != *received_bytes as i64 {
+                        self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("檔案區塊位移不一致（可能為重複或亂序封包）".into()));
+                        break;
                     }
+                    let next_bytes = received_bytes.saturating_add(body.len() as u64);
+                    if next_bytes > *max_size {
+                        self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("接收資料量超過宣稱檔案大小".into()));
+                        break;
+                    }
+                    if let Err(e) = writer.write_all(&body).await {
+                        self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入失敗: {e}")));
+                        break;
+                    }
+                    *received_bytes = next_bytes;
                     recv_total += body.len() as u64;
                     if let Some(speed) = tracker.record(body.len() as u64) {
                         let rem = total_bytes.saturating_sub(recv_total);
@@ -1123,12 +1189,16 @@ impl Engine {
                 }
 
                 if (flags & 1) != 0 {
-                    if let Some(mut f) = open_files.remove(&pid) {
-                        if let Err(e) = f.flush().await {
+                    if let Some((mut writer, received_bytes, max_size)) = open_files.remove(&pid) {
+                        if received_bytes != max_size {
+                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("檔案接收不完整（實際大小與宣稱不符）".into()));
+                            break;
+                        }
+                        if let Err(e) = writer.flush().await {
                             self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入緩衝失敗: {e}")));
                             break;
                         }
-                        let _ = f.shutdown().await;
+                        let _ = writer.shutdown().await;
                     }
                     files_done += 1;
                     self.update_transfer_progress(transfer_id, files_done, &name, recv_total, tracker.smoothed_bps, 0);
