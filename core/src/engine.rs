@@ -270,11 +270,18 @@ impl Engine {
         }
 
         // Deduplicate devices with the same display name (e.g., phone advertising multiple
-        // virtual/hotspot/carrier interfaces), preferring private LAN IPs (192.168.x.x / 10.x.x.x).
+        // virtual/hotspot/carrier interfaces), preferring paired > ARP-reachable > private LAN IPs.
         let mut deduped: Vec<NearbyDevice> = Vec::with_capacity(nearby.len());
         for d in nearby {
             if let Some(existing) = deduped.iter_mut().find(|x| x.name == d.name) {
-                if !is_private_lan_ip(&existing.ip) && is_private_lan_ip(&d.ip) {
+                let score = |dev: &NearbyDevice| -> (bool, bool, bool) {
+                    (
+                        dev.is_paired,
+                        is_private_lan_ip(&dev.ip) && resolve_mac_for_ip(&dev.ip).is_some(),
+                        is_private_lan_ip(&dev.ip),
+                    )
+                };
+                if score(&d) > score(existing) {
                     *existing = d;
                 }
             } else {
