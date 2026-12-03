@@ -1,0 +1,16 @@
+<Application
+    x:Class="QuickShareClone.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="GoogleBlueBrush" Color="#1A73E8"/>
+            <SolidColorBrush x:Key="GoogleBlueSoftBrush" Color="#1F1A73E8"/>
+            <SolidColorBrush x:Key="GoogleGreenBrush" Color="#1E8E3E"/>
+            <SolidColorBrush x:Key="GoogleRedBrush" Color="#D93025"/>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

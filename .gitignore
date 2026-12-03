@@ -1,0 +1,15 @@
+# Rust build artifacts
+/core/target/
+/core/Cargo.lock
+
+# .NET / WinUI 3 build artifacts
+/app/bin/
+/app/obj/
+/app/quickshare_core.dll
+*.user
+*.suo
+.vs/
+
+# Logs & local configs
+*.log
+debug.log
