@@ -141,6 +141,12 @@ impl DiscoveryService {
 
         let my_ep = my_endpoint_id;
         let devices_clone = devices;
+        let local_ips: std::collections::HashSet<String> = if_addrs::get_if_addrs()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|iface| iface.ip().to_string())
+            .collect();
+
         std::thread::spawn(move || {
             while let Ok(event) = receiver.recv() {
                 let mut changed = false;
@@ -171,7 +177,10 @@ impl DiscoveryService {
                             .get_addresses()
                             .iter()
                             .filter_map(|ip| match ip {
-                                IpAddr::V4(v4) if !v4.is_loopback() => Some(v4.to_string()),
+                                IpAddr::V4(v4) if !v4.is_loopback() => {
+                                    let s = v4.to_string();
+                                    if local_ips.contains(&s) { None } else { Some(s) }
+                                }
                                 _ => None,
                             })
                             .collect();
