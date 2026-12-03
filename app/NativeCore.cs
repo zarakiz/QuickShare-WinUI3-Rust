@@ -52,6 +52,38 @@ public sealed class TransferSnapshot
     [JsonPropertyName("eta_seconds")] public ulong EtaSeconds { get; set; }
     [JsonPropertyName("error_message")] public string? ErrorMessage { get; set; }
     [JsonPropertyName("saved_dir")] public string? SavedDir { get; set; }
+
+    public bool IsPendingApproval => Direction == "incoming" && Status == "waiting_for_pin_acceptance";
+    public bool IsTransferCard => !IsPendingApproval;
+    public bool IsFinished => Status is "completed" or "declined" or "cancelled" or "failed";
+    public bool IsInProgress => !IsFinished && !IsPendingApproval;
+    public bool ShowOpenFolder => Status == "completed" && Direction == "incoming";
+    public string ApprovalPeerText => $"來自 {PeerName}";
+    public string ApprovalSummaryText => $"{TotalFiles} 個檔案 ({NativeCore.FormatBytes(TotalBytes)})";
+    public string PinBadgeText => $"PIN {PinCode}";
+    public string PeerDisplayText => Direction == "incoming" ? $"寄件者：{PeerName}" : $"收件者：{PeerName}";
+    public string FileProgressText => $"{CurrentFile} ({FilesDone}/{TotalFiles})";
+    public double ProgressPercent => TotalBytes > 0 ? Math.Clamp((double)BytesTransferred * 100.0 / TotalBytes, 0, 100) : 0;
+    public string BytesText => $"{NativeCore.FormatBytes(BytesTransferred)} / {NativeCore.FormatBytes(TotalBytes)} ({ProgressPercent:F0}%)";
+    public string SpeedText => NativeCore.FormatSpeed(SpeedBps);
+    public string TitleText => Status switch
+    {
+        "connecting" => "正在連線...",
+        "waiting_for_pin_acceptance" => "等待對方確認...",
+        "transferring" => Direction == "incoming" ? "正在接收檔案..." : "正在傳送檔案...",
+        "completed" => Direction == "incoming" ? "接收完成" : "傳送完成",
+        "declined" => "對方已拒絕接收",
+        "cancelled" => "已取消傳輸",
+        "failed" => "傳輸失敗",
+        _ => "處理中..."
+    };
+    public string EtaText => Status switch
+    {
+        "transferring" when EtaSeconds > 0 => $"預估剩餘時間：{NativeCore.FormatDuration(EtaSeconds)}",
+        "transferring" => "預估剩餘時間：計算中...",
+        "failed" when !string.IsNullOrEmpty(ErrorMessage) => ErrorMessage!,
+        _ => ""
+    };
 }
 
 public sealed class EngineSnapshot
@@ -64,7 +96,7 @@ public sealed class EngineSnapshot
     [JsonPropertyName("debug_logging")] public bool DebugLogging { get; set; }
     [JsonPropertyName("paired_devices")] public List<PairedDevice> PairedDevices { get; set; } = new();
     [JsonPropertyName("nearby_devices")] public List<NearbyDevice> NearbyDevices { get; set; } = new();
-    [JsonPropertyName("active_transfer")] public TransferSnapshot? ActiveTransfer { get; set; }
+    [JsonPropertyName("transfers")] public List<TransferSnapshot> Transfers { get; set; } = new();
 
     public VisibilityMode Mode => VisibilityModeRaw switch
     {
@@ -123,6 +155,9 @@ public static class NativeCore
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern bool qs_cancel_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string transferId);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern bool qs_dismiss_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string transferId);
 
     public static EngineSnapshot? ParseSnapshot(string json)
     {

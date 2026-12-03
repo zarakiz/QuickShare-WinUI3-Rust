@@ -16,8 +16,6 @@ public sealed partial class MainWindow : Window
     private readonly List<string> _stagedPaths = new();
     private EngineSnapshot? _lastSnapshot;
     private bool _suppressVisEvent;
-    private string? _activeTransferId;
-    private bool _transferDismissed;
 
     public MainWindow()
     {
@@ -87,74 +85,22 @@ public sealed partial class MainWindow : Window
         AutoStartToggle.IsOn = IsAutoStartEnabled();
         _suppressVisEvent = false;
 
-        UpdateTransferUI(snap.ActiveTransfer);
+        UpdateTransferUI(snap.Transfers);
     }
 
-    private void UpdateTransferUI(TransferSnapshot? t)
+    private void UpdateTransferUI(List<TransferSnapshot> transfers)
     {
-        if (t == null || (_transferDismissed && t.TransferId == _activeTransferId))
+        if (transfers.Count == 0)
         {
             IdleStatusPanel.Visibility = Visibility.Visible;
-            ApprovalPanel.Visibility = Visibility.Collapsed;
-            TransferPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        if (t.TransferId != _activeTransferId)
-        {
-            _activeTransferId = t.TransferId;
-            _transferDismissed = false;
-        }
-
-        if (t.Direction == "incoming" && t.Status == "waiting_for_pin_acceptance")
-        {
-            IdleStatusPanel.Visibility = Visibility.Collapsed;
-            ApprovalPanel.Visibility = Visibility.Visible;
-            TransferPanel.Visibility = Visibility.Collapsed;
-
-            ApprovalPeerText.Text = $"來自 {t.PeerName}";
-            ApprovalSummaryText.Text = $"{t.TotalFiles} 個檔案 ({NativeCore.FormatBytes(t.TotalBytes)})";
-            ApprovalPinText.Text = t.PinCode;
+            TransfersList.Visibility = Visibility.Collapsed;
+            TransfersList.ItemsSource = null;
             return;
         }
 
         IdleStatusPanel.Visibility = Visibility.Collapsed;
-        ApprovalPanel.Visibility = Visibility.Collapsed;
-        TransferPanel.Visibility = Visibility.Visible;
-
-        TransferPinBadge.Text = $"PIN {t.PinCode}";
-        TransferPeerText.Text = t.Direction == "incoming" ? $"寄件者：{t.PeerName}" : $"收件者：{t.PeerName}";
-        TransferFileText.Text = $"{t.CurrentFile} ({t.FilesDone}/{t.TotalFiles})";
-
-        double pct = t.TotalBytes > 0 ? (double)t.BytesTransferred * 100.0 / t.TotalBytes : 0;
-        TransferProgressBar.Value = Math.Clamp(pct, 0, 100);
-        TransferBytesText.Text = $"{NativeCore.FormatBytes(t.BytesTransferred)} / {NativeCore.FormatBytes(t.TotalBytes)} ({pct:F0}%)";
-        TransferSpeedText.Text = NativeCore.FormatSpeed(t.SpeedBps);
-
-        bool isFinished = t.Status is "completed" or "declined" or "cancelled" or "failed";
-        CancelTransferBtn.Visibility = isFinished ? Visibility.Collapsed : Visibility.Visible;
-        DoneTransferBtn.Visibility = isFinished ? Visibility.Visible : Visibility.Collapsed;
-        OpenFolderBtn.Visibility = (t.Status == "completed" && t.Direction == "incoming") ? Visibility.Visible : Visibility.Collapsed;
-
-        TransferTitleText.Text = t.Status switch
-        {
-            "connecting" => "正在連線...",
-            "waiting_for_pin_acceptance" => "等待對方確認...",
-            "transferring" => t.Direction == "incoming" ? "正在接收檔案..." : "正在傳送檔案...",
-            "completed" => t.Direction == "incoming" ? "接收完成" : "傳送完成",
-            "declined" => "對方已拒絕接收",
-            "cancelled" => "已取消傳輸",
-            "failed" => "傳輸失敗",
-            _ => "處理中..."
-        };
-
-        TransferEtaText.Text = t.Status switch
-        {
-            "transferring" when t.EtaSeconds > 0 => $"預估剩餘時間：{NativeCore.FormatDuration(t.EtaSeconds)}",
-            "transferring" => "預估剩餘時間：計算中...",
-            "failed" when !string.IsNullOrEmpty(t.ErrorMessage) => t.ErrorMessage,
-            _ => ""
-        };
+        TransfersList.Visibility = Visibility.Visible;
+        TransfersList.ItemsSource = transfers;
     }
 
     private void VisMode_Checked(object sender, RoutedEventArgs e)
@@ -168,37 +114,39 @@ public sealed partial class MainWindow : Window
 
     private void AcceptBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeTransferId != null)
+        if (sender is Button btn && btn.Tag is string id)
         {
-            NativeCore.qs_accept_transfer(_activeTransferId, PairDeviceCheck.IsChecked == true);
+            NativeCore.qs_accept_transfer(id, true);
         }
     }
 
     private void DeclineBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeTransferId != null)
+        if (sender is Button btn && btn.Tag is string id)
         {
-            NativeCore.qs_decline_transfer(_activeTransferId);
+            NativeCore.qs_decline_transfer(id);
         }
     }
 
     private void CancelTransferBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeTransferId != null)
+        if (sender is Button btn && btn.Tag is string id)
         {
-            NativeCore.qs_cancel_transfer(_activeTransferId);
+            NativeCore.qs_cancel_transfer(id);
         }
     }
 
     private void DoneTransferBtn_Click(object sender, RoutedEventArgs e)
     {
-        _transferDismissed = true;
-        UpdateTransferUI(_lastSnapshot?.ActiveTransfer);
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            NativeCore.qs_dismiss_transfer(id);
+        }
     }
 
     private void OpenFolderBtn_Click(object sender, RoutedEventArgs e)
     {
-        var dir = _lastSnapshot?.ActiveTransfer?.SavedDir ?? _lastSnapshot?.SaveDir;
+        var dir = (sender as Button)?.Tag as string ?? _lastSnapshot?.SaveDir;
         if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
         {
             Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });

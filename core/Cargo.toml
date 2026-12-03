@@ -22,7 +22,6 @@ cbc = "0.1"
 p256 = { version = "0.13", features = ["ecdh"] }
 prost = "0.13"
 base64 = "0.22"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
 uuid = { version = "1", features = ["v4"] }
 dirs = "5"
 hostname = "0.4"

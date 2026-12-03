@@ -45,8 +45,6 @@ pub struct AppConfig {
     pub visibility_mode: VisibilityMode,
     pub ten_min_expires_at_unix: Option<u64>,
     pub paired_devices: Vec<PairedDevice>,
-    pub identity_secret_hex: String,
-    pub identity_public_hex: String,
     #[serde(default)]
     pub debug_logging: bool,
 }
@@ -83,11 +81,6 @@ impl AppConfig {
         let downloads = dirs::download_dir()
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Downloads"));
 
-        let mut secret_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut secret_bytes);
-        let secret = x25519_dalek::StaticSecret::from(secret_bytes);
-        let public = x25519_dalek::PublicKey::from(&secret);
-
         let cfg = Self {
             device_id: Uuid::new_v4().to_string(),
             device_name: host,
@@ -95,8 +88,6 @@ impl AppConfig {
             visibility_mode: VisibilityMode::PairedDevices,
             ten_min_expires_at_unix: None,
             paired_devices: Vec::new(),
-            identity_secret_hex: hex_encode(&secret_bytes),
-            identity_public_hex: hex_encode(public.as_bytes()),
             debug_logging: false,
         };
         let _ = cfg.save(path);
@@ -216,22 +207,6 @@ impl AppConfig {
         self.paired_devices.retain(|d| d.id != id);
         self.paired_devices.len() != before
     }
-}
-
-pub fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-pub fn hex_decode_32(hex: &str) -> Option<[u8; 32]> {
-    if hex.len() != 64 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, chunk) in hex.as_bytes().chunks(2).enumerate() {
-        let s = std::str::from_utf8(chunk).ok()?;
-        out[i] = u8::from_str_radix(s, 16).ok()?;
-    }
-    Some(out)
 }
 
 #[cfg(test)]

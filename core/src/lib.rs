@@ -148,6 +148,14 @@ pub extern "C" fn qs_cancel_transfer(transfer_id: *const c_char) -> bool {
     with_engine(|e| e.cancel_transfer(&id)).unwrap_or(false)
 }
 
+#[no_mangle]
+pub extern "C" fn qs_dismiss_transfer(transfer_id: *const c_char) -> bool {
+    let Some(id) = cstr_to_string(transfer_id) else {
+        return false;
+    };
+    with_engine(|e| e.dismiss_transfer(&id)).unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,11 +204,9 @@ mod tests {
             let mut transfer_id = None;
             for _ in 0..30 {
                 let rs: EngineSnapshot = serde_json::from_str(&receiver.snapshot_json()).unwrap();
-                if let Some(t) = rs.active_transfer {
-                    if t.status == TransferStatus::WaitingForPinAcceptance {
-                        transfer_id = Some(t.transfer_id);
-                        break;
-                    }
+                if let Some(t) = rs.transfers.iter().find(|t| t.status == TransferStatus::WaitingForPinAcceptance) {
+                    transfer_id = Some(t.transfer_id.clone());
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -211,11 +217,9 @@ mod tests {
             let mut completed = false;
             for _ in 0..40 {
                 let rs: EngineSnapshot = serde_json::from_str(&receiver.snapshot_json()).unwrap();
-                if let Some(t) = rs.active_transfer {
-                    if t.status == TransferStatus::Completed {
-                        completed = true;
-                        break;
-                    }
+                if rs.transfers.iter().any(|t| t.status == TransferStatus::Completed) {
+                    completed = true;
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }

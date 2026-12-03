@@ -78,7 +78,7 @@ pub struct EngineSnapshot {
     pub debug_logging: bool,
     pub paired_devices: Vec<PairedDevice>,
     pub nearby_devices: Vec<NearbyDevice>,
-    pub active_transfer: Option<TransferSnapshot>,
+    pub transfers: Vec<TransferSnapshot>,
 }
 
 struct PendingApproval {
@@ -125,7 +125,7 @@ pub struct Engine {
     config: Arc<Mutex<AppConfig>>,
     discovery: Arc<Mutex<Option<Arc<DiscoveryService>>>>,
     ble: BleAdvertiser,
-    active_transfer: Arc<Mutex<Option<TransferSnapshot>>>,
+    transfers: Arc<Mutex<Vec<TransferSnapshot>>>,
     pending_approvals: Arc<Mutex<HashMap<String, PendingApproval>>>,
     cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     notify_cb: Arc<Mutex<Option<Box<dyn Fn(String) + Send + Sync>>>>,
@@ -149,7 +149,7 @@ impl Engine {
             config: Arc::new(Mutex::new(cfg)),
             discovery: Arc::new(Mutex::new(None)),
             ble: BleAdvertiser::new(),
-            active_transfer: Arc::new(Mutex::new(None)),
+            transfers: Arc::new(Mutex::new(Vec::new())),
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
             notify_cb: Arc::new(Mutex::new(notify_cb)),
@@ -289,7 +289,7 @@ impl Engine {
             }
         }
         let nearby = deduped;
-        let active_transfer = self.active_transfer.lock().unwrap().clone();
+        let transfers = self.transfers.lock().unwrap().clone();
         let snap = EngineSnapshot {
             device_id: cfg.device_id.clone(),
             device_name: cfg.device_name.clone(),
@@ -299,7 +299,7 @@ impl Engine {
             debug_logging: cfg.debug_logging,
             paired_devices: cfg.paired_devices.clone(),
             nearby_devices: nearby,
-            active_transfer,
+            transfers,
         };
         serde_json::to_string(&snap).unwrap_or_else(|_| "{}".to_string())
     }
@@ -399,6 +399,28 @@ impl Engine {
         false
     }
 
+    pub fn dismiss_transfer(&self, transfer_id: &str) -> bool {
+        let removed = {
+            let mut g = self.transfers.lock().unwrap();
+            let before = g.len();
+            g.retain(|t| t.transfer_id != transfer_id);
+            g.len() != before
+        };
+        if removed {
+            self.emit_snapshot();
+        }
+        removed
+    }
+
+    fn upsert_transfer(&self, snap: TransferSnapshot) {
+        let mut g = self.transfers.lock().unwrap();
+        if let Some(existing) = g.iter_mut().find(|t| t.transfer_id == snap.transfer_id) {
+            *existing = snap;
+        } else {
+            g.insert(0, snap);
+        }
+    }
+
     pub fn send_files(self: &Arc<Self>, target_device_id: String, paths: Vec<String>) -> Result<(), String> {
         let target = {
             let disc = self.discovery.lock().unwrap();
@@ -435,7 +457,7 @@ impl Engine {
             .lock()
             .unwrap()
             .is_paired_verified(&target_id, Some(&target_name), None);
-        *self.active_transfer.lock().unwrap() = Some(TransferSnapshot {
+        self.upsert_transfer(TransferSnapshot {
             transfer_id: transfer_id.clone(),
             direction: TransferDirection::Outgoing,
             status: TransferStatus::Connecting,
@@ -542,8 +564,8 @@ impl Engine {
             }
 
             {
-                let mut g = self.active_transfer.lock().unwrap();
-                if let Some(t) = g.as_mut() {
+                let mut g = self.transfers.lock().unwrap();
+                if let Some(t) = g.iter_mut().find(|t| t.transfer_id == transfer_id) {
                     t.pin_code = pin;
                     t.status = TransferStatus::WaitingForPinAcceptance;
                 }
@@ -960,7 +982,7 @@ impl Engine {
                         cancel_flag_opt = Some(cancel_flag);
 
                         let (accepted, pair_device) = if is_paired {
-                            *self.active_transfer.lock().unwrap() = Some(TransferSnapshot {
+                            self.upsert_transfer(TransferSnapshot {
                                 transfer_id: transfer_id.clone(),
                                 direction: TransferDirection::Incoming,
                                 status: TransferStatus::Transferring,
@@ -987,7 +1009,7 @@ impl Engine {
                                 .unwrap()
                                 .insert(transfer_id.clone(), PendingApproval { resp_tx: tx });
 
-                            *self.active_transfer.lock().unwrap() = Some(TransferSnapshot {
+                            self.upsert_transfer(TransferSnapshot {
                                 transfer_id: transfer_id.clone(),
                                 direction: TransferDirection::Incoming,
                                 status: TransferStatus::WaitingForPinAcceptance,
@@ -1113,15 +1135,13 @@ impl Engine {
 
     fn update_transfer_status(&self, id: &str, status: TransferStatus, error: Option<String>) {
         {
-            let mut g = self.active_transfer.lock().unwrap();
-            if let Some(t) = g.as_mut() {
-                if t.transfer_id == id {
-                    t.status = status;
-                    t.error_message = error;
-                    if t.status == TransferStatus::Completed {
-                        t.bytes_transferred = t.total_bytes;
-                        t.eta_seconds = 0;
-                    }
+            let mut g = self.transfers.lock().unwrap();
+            if let Some(t) = g.iter_mut().find(|t| t.transfer_id == id) {
+                t.status = status;
+                t.error_message = error;
+                if t.status == TransferStatus::Completed {
+                    t.bytes_transferred = t.total_bytes;
+                    t.eta_seconds = 0;
                 }
             }
         }
@@ -1138,15 +1158,13 @@ impl Engine {
         eta_seconds: u64,
     ) {
         {
-            let mut g = self.active_transfer.lock().unwrap();
-            if let Some(t) = g.as_mut() {
-                if t.transfer_id == id {
-                    t.files_done = files_done;
-                    t.current_file = current_file.to_string();
-                    t.bytes_transferred = bytes_transferred;
-                    t.speed_bps = speed_bps;
-                    t.eta_seconds = eta_seconds;
-                }
+            let mut g = self.transfers.lock().unwrap();
+            if let Some(t) = g.iter_mut().find(|t| t.transfer_id == id) {
+                t.files_done = files_done;
+                t.current_file = current_file.to_string();
+                t.bytes_transferred = bytes_transferred;
+                t.speed_bps = speed_bps;
+                t.eta_seconds = eta_seconds;
             }
         }
         self.emit_snapshot();
