@@ -81,6 +81,10 @@ public sealed partial class MainWindow : Window
         PairedDevicesList.ItemsSource = snap.PairedDevices;
         NoPairedText.Visibility = snap.PairedDevices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        _suppressVisEvent = true;
+        DebugModeToggle.IsOn = snap.DebugLogging;
+        _suppressVisEvent = false;
+
         UpdateTransferUI(snap.ActiveTransfer);
     }
 
@@ -329,5 +333,11 @@ public sealed partial class MainWindow : Window
         {
             NativeCore.qs_remove_paired_device(id);
         }
+    }
+
+    private void DebugModeToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressVisEvent) return;
+        NativeCore.qs_set_debug_logging(DebugModeToggle.IsOn);
     }
 }

@@ -74,6 +74,7 @@ pub struct EngineSnapshot {
     pub save_dir: String,
     pub visibility_mode: VisibilityMode,
     pub remaining_ten_min_seconds: u64,
+    pub debug_logging: bool,
     pub paired_devices: Vec<PairedDevice>,
     pub nearby_devices: Vec<NearbyDevice>,
     pub active_transfer: Option<TransferSnapshot>,
@@ -135,6 +136,7 @@ impl Engine {
         notify_cb: Option<Box<dyn Fn(String) + Send + Sync>>,
     ) -> Result<Arc<Self>, String> {
         let cfg = AppConfig::load_or_create(&config_path);
+        DEBUG_ENABLED.store(cfg.debug_logging, Ordering::Relaxed);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -275,6 +277,7 @@ impl Engine {
             save_dir: cfg.save_dir.clone(),
             visibility_mode: cfg.visibility_mode,
             remaining_ten_min_seconds: cfg.remaining_ten_min_seconds(now),
+            debug_logging: cfg.debug_logging,
             paired_devices: cfg.paired_devices.clone(),
             nearby_devices: nearby,
             active_transfer,
@@ -323,6 +326,16 @@ impl Engine {
         {
             let mut cfg = self.config.lock().unwrap();
             cfg.save_dir = dir;
+            let _ = cfg.save(&self.config_path);
+        }
+        self.emit_snapshot();
+    }
+
+    pub fn set_debug_logging(&self, enabled: bool) {
+        DEBUG_ENABLED.store(enabled, Ordering::Relaxed);
+        {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.debug_logging = enabled;
             let _ = cfg.save(&self.config_path);
         }
         self.emit_snapshot();
@@ -1120,9 +1133,10 @@ fn extract_name_from_endpoint_info(ei: &[u8]) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
+static DEBUG_ENABLED: AtomicBool = AtomicBool::new(false);
+
 fn debug_log(msg: &str) {
-    let enabled = cfg!(debug_assertions) || std::env::var("QUICKSHARE_DEBUG").ok().as_deref() == Some("1");
-    if !enabled {
+    if !DEBUG_ENABLED.load(Ordering::Relaxed) {
         return;
     }
     if let Some(base) = dirs::data_local_dir() {

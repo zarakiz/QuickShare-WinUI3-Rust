@@ -100,6 +100,11 @@ pub extern "C" fn qs_set_save_dir(path: *const c_char) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn qs_set_debug_logging(enabled: bool) -> bool {
+    with_engine(|e| e.set_debug_logging(enabled)).is_some()
+}
+
+#[no_mangle]
 pub extern "C" fn qs_remove_paired_device(device_id: *const c_char) -> bool {
     let Some(id) = cstr_to_string(device_id) else {
         return false;

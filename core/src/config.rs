@@ -43,6 +43,8 @@ pub struct AppConfig {
     pub paired_devices: Vec<PairedDevice>,
     pub identity_secret_hex: String,
     pub identity_public_hex: String,
+    #[serde(default)]
+    pub debug_logging: bool,
 }
 
 pub fn now_unix() -> u64 {
@@ -91,6 +93,7 @@ impl AppConfig {
             paired_devices: Vec::new(),
             identity_secret_hex: hex_encode(&secret_bytes),
             identity_public_hex: hex_encode(public.as_bytes()),
+            debug_logging: false,
         };
         let _ = cfg.save(path);
         cfg

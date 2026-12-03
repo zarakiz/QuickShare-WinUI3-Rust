@@ -284,6 +284,16 @@
                                 </ListView>
                                 <TextBlock x:Name="NoPairedText" Text="目前沒有已配對的裝置" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="偵錯模式" FontSize="13" FontWeight="SemiBold"/>
+                                <ToggleSwitch x:Name="DebugModeToggle"
+                                              OnContent="已開啟（寫入封包除錯日誌）"
+                                              OffContent="已關閉"
+                                              Toggled="DebugModeToggle_Toggled"/>
+                                <TextBlock Text="開啟後將底層連線與封包紀錄寫入 %LOCALAPPDATA%\QuickShareClone\debug.log"
+                                           FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
