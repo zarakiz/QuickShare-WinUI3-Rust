@@ -47,7 +47,7 @@ dotnet restore app\QuickShareClone.App.csproj -r win-x64
 dotnet build app\QuickShareClone.App.csproj --no-restore -c Release -p:Platform=x64
 ```
 
-也可以直接從本倉庫的 **GitHub Actions** 頁面下載最新自動建置的 `QuickShareClone-win-x64` Artifact。
+也可以直接從本倉庫的 **[Releases 發行版本](https://github.com/zarakiz/QuickShare-WinUI3-Rust/releases)** 下載最新打包好的 `QuickShareClone-win-x64.zip`（解壓縮後執行 `QuickShareClone.App.exe`）。
 
 ## 注意事項與防火牆設定
 
