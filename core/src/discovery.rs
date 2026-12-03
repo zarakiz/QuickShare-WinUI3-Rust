@@ -1,3 +1,4 @@
+use crate::arp::resolve_mac_for_ip;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use serde::{Deserialize, Serialize};
@@ -166,12 +167,25 @@ impl DiscoveryService {
                                 (friendly, "phone".to_string(), true)
                             });
 
-                        let ip_opt = info
+                        let v4_addrs: Vec<String> = info
                             .get_addresses()
                             .iter()
-                            .find(|ip| matches!(ip, IpAddr::V4(v4) if !v4.is_loopback()))
-                            .or_else(|| info.get_addresses().iter().next())
-                            .map(|ip| ip.to_string());
+                            .filter_map(|ip| match ip {
+                                IpAddr::V4(v4) if !v4.is_loopback() => Some(v4.to_string()),
+                                _ => None,
+                            })
+                            .collect();
+
+                        let ip_opt = v4_addrs
+                            .iter()
+                            .find(|ip| resolve_mac_for_ip(ip).is_some())
+                            .or_else(|| {
+                                v4_addrs.iter().find(|ip| {
+                                    ip.starts_with("192.168.") || ip.starts_with("10.") || ip.starts_with("172.")
+                                })
+                            })
+                            .or_else(|| v4_addrs.first())
+                            .cloned();
 
                         if let Some(ip) = ip_opt {
                             let mut map = devices_clone.lock().unwrap();
