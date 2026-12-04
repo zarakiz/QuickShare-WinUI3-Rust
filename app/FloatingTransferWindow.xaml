@@ -1,0 +1,88 @@
+<Window
+    x:Class="QuickShareClone.App.FloatingTransferWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="快速分享傳輸">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Border x:Name="RootBorder"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="10,8">
+        <Border.ContextFlyout>
+            <MenuFlyout>
+                <MenuFlyoutItem Text="關閉" Click="CloseMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE711;"/>
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+            </MenuFlyout>
+        </Border.ContextFlyout>
+
+        <Viewbox Stretch="Uniform">
+            <Grid Width="268" Height="92">
+                <!-- Pending Approval View -->
+                <Grid x:Name="ApprovalPanel" Visibility="Collapsed" RowDefinitions="Auto,Auto,*" RowSpacing="4">
+                    <TextBlock x:Name="ApprovalHeaderText"
+                               Text="來自 裝置 · 1 個檔案"
+                               FontSize="13" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+                        <TextBlock x:Name="ApprovalSizeText" Text="10.0 MB" FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                        <Border Padding="6,1" CornerRadius="6" Background="{StaticResource GoogleBlueSoftBrush}">
+                            <TextBlock x:Name="ApprovalPinText" Text="PIN 1234" FontSize="11" FontWeight="Bold"
+                                       Foreground="{StaticResource GoogleBlueBrush}"/>
+                        </Border>
+                    </StackPanel>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" VerticalAlignment="Bottom">
+                        <Button Grid.Column="0" Content="拒絕" Click="DeclineBtn_Click"
+                                HorizontalAlignment="Stretch" Height="30" Padding="0" CornerRadius="8" FontSize="12"/>
+                        <Button Grid.Column="1" Content="接受" Click="AcceptBtn_Click"
+                                HorizontalAlignment="Stretch" Height="30" Padding="0" CornerRadius="8" FontSize="12"
+                                Style="{StaticResource AccentButtonStyle}"/>
+                    </Grid>
+                </Grid>
+
+                <!-- Active / Completed Progress View -->
+                <Grid x:Name="ProgressPanel" Visibility="Visible" RowDefinitions="*,Auto" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="StatusTitleText" Text="正在接收檔案..." FontSize="13" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="FileInfoText" Text="file.zip" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SpeedText" Text="0.0 MB/s" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{StaticResource GoogleBlueBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%"
+                                   FontSize="30" FontWeight="Bold"
+                                   Foreground="{StaticResource GoogleBlueBrush}"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <ProgressBar x:Name="TransferProgressBar" Grid.Row="1"
+                                 Minimum="0" Maximum="100" Value="0"
+                                 Height="6" CornerRadius="3"/>
+
+                    <Grid x:Name="CompletedActionsPanel" Grid.Row="1" Visibility="Collapsed"
+                          ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button x:Name="OpenFolderBtn" Grid.Column="0" Content="開啟資料夾"
+                                Click="OpenFolderBtn_Click"
+                                HorizontalAlignment="Stretch" Height="26" Padding="0" CornerRadius="6" FontSize="11"/>
+                        <Button x:Name="DoneBtn" Grid.Column="1" Content="完成"
+                                Click="DoneBtn_Click"
+                                HorizontalAlignment="Stretch" Height="26" Padding="0" CornerRadius="6" FontSize="11"
+                                Style="{StaticResource AccentButtonStyle}"/>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Viewbox>
+    </Border>
+</Window>

@@ -261,9 +261,8 @@ impl D2DSession {
         let mut auth_str = [0u8; 32];
         let _ = hk_auth.expand(&ukey_info, &mut auth_str);
 
-        // Nearby Share 4-digit PIN from auth_string
-        let pin_signed = i32::from_be_bytes([auth_str[0], auth_str[1], auth_str[2], auth_str[3]]);
-        let pin_code = format!("{:04}", (pin_signed.unsigned_abs() % 9000) + 1000);
+        // Nearby Share 4-digit PIN from 32-byte auth_string (ToFourDigitString)
+        let pin_code = to_four_digit_string(&auth_str);
 
         let hk_next = Hkdf::<Sha256>::new(Some(b"UKEY2 v1 next"), ikm);
         let mut next_secret = [0u8; 32];
@@ -381,5 +380,29 @@ impl D2DSession {
             .map_err(|e| format!("D2D decode: {e}"))?;
         self.recv_seq += 1;
         d2d.message.ok_or_else(|| "Missing D2D message".into())
+    }
+}
+
+/// Google Nearby Connections `byte_utils::ToFourDigitString`
+fn to_four_digit_string(bytes: &[u8]) -> String {
+    let mut hash: i32 = 0;
+    let mut multiplier: i32 = 1;
+    for &b in bytes {
+        hash = (hash + (b as i8 as i32) * multiplier) % 9973;
+        multiplier = (multiplier * 31) % 9973;
+    }
+    format!("{:04}", hash.abs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_four_digit_string;
+
+    #[test]
+    fn test_to_four_digit_string() {
+        // 1*1 + 2*31 + 3*961 + 4*(29791%9973=9845) = 42326 % 9973 = 2434
+        assert_eq!(to_four_digit_string(&[1, 2, 3, 4]), "2434");
+        // Signed negative byte: 0xFF = -1 -> |-1| = 1 -> "0001"
+        assert_eq!(to_four_digit_string(&[0xFF]), "0001");
     }
 }

@@ -8,9 +8,9 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootGrid" RowDefinitions="48,*" Background="Transparent">
+    <Grid x:Name="RootGrid" RowDefinitions="48,*" Background="Transparent" SizeChanged="RootGrid_SizeChanged">
         <!-- Custom Title Bar / Header -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="20,0,140,0" ColumnDefinitions="Auto,*,Auto">
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,140,0" ColumnDefinitions="Auto,*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Border Width="28" Height="28" CornerRadius="14" Background="{StaticResource GoogleBlueBrush}">
                     <FontIcon Glyph="&#xE8AB;" FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -21,20 +21,54 @@
                 </Border>
             </StackPanel>
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="ThemeToggleBtn" Click="ThemeToggleBtn_Click"
+                        Background="Transparent" BorderThickness="0" Padding="2"
+                        CornerRadius="16" ToolTipService.ToolTip="切換深色 / 明亮模式">
+                    <Border x:Name="ThemeTrackBorder" Width="54" Height="28" CornerRadius="14"
+                            Padding="3" Background="#2B2F33" BorderBrush="#40454A" BorderThickness="1">
+                        <Border x:Name="ThemeThumbBorder" Width="20" Height="20" CornerRadius="10"
+                                Background="#FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <FontIcon x:Name="ThemeThumbIcon" Glyph="&#xE706;" FontSize="11"
+                                      Foreground="#2B2F33" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Border>
+                </Button>
+                <Button x:Name="TroubleshootBtn" Click="TroubleshootBtn_Click" Padding="10,6" CornerRadius="16" ToolTipService.ToolTip="疑難排解">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE897;" FontSize="13"/>
+                        <TextBlock Text="疑難排解" FontSize="12"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="SettingsBtn" Click="SettingsBtn_Click" Padding="10,6" CornerRadius="16" ToolTipService.ToolTip="設定">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE713;" FontSize="14"/>
-                        <TextBlock Text="設定" FontSize="13"/>
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE713;" FontSize="13"/>
+                        <TextBlock Text="設定" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="AboutBtn" Click="AboutBtn_Click" Padding="10,6" CornerRadius="16" ToolTipService.ToolTip="關於">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE946;" FontSize="13"/>
+                        <TextBlock Text="關於" FontSize="12"/>
                     </StackPanel>
                 </Button>
             </StackPanel>
         </Grid>
 
-        <!-- Main Two-Column Content -->
-        <Grid Grid.Row="1" Padding="24,12,24,24" ColumnSpacing="20" ColumnDefinitions="360,*">
-            <!-- Left Column: Visibility & Receive / Transfer Status -->
-            <Grid RowDefinitions="Auto,*" RowSpacing="16">
+        <!-- Main Adaptive Content -->
+        <ScrollViewer x:Name="MainContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="MainContentGrid" Padding="24,12,24,24" ColumnSpacing="20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="LeftColumnDef" Width="340"/>
+                    <ColumnDefinition x:Name="RightColumnDef" Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="TopRowDef" Height="*"/>
+                    <RowDefinition x:Name="BottomRowDef" Height="0"/>
+                </Grid.RowDefinitions>
+
+                <!-- Left Column: Visibility & Receive / Transfer Status -->
+                <Grid x:Name="LeftColumnGrid" Grid.Column="0" Grid.Row="0" RowDefinitions="Auto,*" RowSpacing="16">
                 <!-- Visibility & Device Card -->
                 <Border Grid.Row="0"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -77,7 +111,7 @@
                 </Border>
 
                 <!-- Receive / Active Transfer Status Card -->
-                <Border Grid.Row="1"
+                <Border x:Name="StatusCardBorder" Grid.Row="1"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
@@ -160,7 +194,7 @@
             </Grid>
 
             <!-- Right Column: Send Drop Zone & Nearby Devices -->
-            <Border Grid.Column="1"
+            <Border x:Name="RightColumnBorder" Grid.Column="1" Grid.Row="0"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -241,15 +275,16 @@
                     </Grid>
                 </Grid>
             </Border>
-        </Grid>
+            </Grid>
+        </ScrollViewer>
 
         <!-- Settings Overlay -->
         <Grid x:Name="SettingsOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
-            <Border Width="480" MaxHeight="560" CornerRadius="18" Padding="24,20,12,20"
+            <Border MaxWidth="480" MaxHeight="560" Margin="20" CornerRadius="18" Padding="24,20,12,20"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,*" RowSpacing="16">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
                         <TextBlock Text="設定" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -304,10 +339,29 @@
 
                             <StackPanel Spacing="4">
                                 <TextBlock Text="開機自動啟動" FontSize="13" FontWeight="SemiBold"/>
-                                <ToggleSwitch x:Name="AutoStartToggle"
-                                              OnContent="已開啟（登入 Windows 時自動啟動）"
-                                              OffContent="已關閉"
-                                              Toggled="AutoStartToggle_Toggled"/>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <ToggleSwitch x:Name="AutoStartToggle"
+                                                  OnContent="已開啟（登入 Windows 時自動啟動）"
+                                                  OffContent="已關閉"
+                                                  Toggled="AutoStartToggle_Toggled"/>
+                                    <CheckBox x:Name="StartMinimizedCheckBox"
+                                              Grid.Column="1"
+                                              Content="縮小至系統匣"
+                                              VerticalAlignment="Center"
+                                              Checked="StartMinimizedCheckBox_Changed"
+                                              Unchecked="StartMinimizedCheckBox_Changed"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="接收檔案時行為" FontSize="13" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="ReceiveBehaviorComboBox"
+                                          HorizontalAlignment="Stretch"
+                                          SelectionChanged="ReceiveBehaviorComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="顯示視窗" Tag="ShowWindow"/>
+                                    <ComboBoxItem Content="懸浮窗" Tag="FloatingWindow"/>
+                                    <ComboBoxItem Content="不顯示" Tag="None"/>
+                                </ComboBox>
                             </StackPanel>
 
                             <StackPanel Spacing="4">
@@ -316,11 +370,123 @@
                                               OnContent="已開啟（寫入封包除錯日誌）"
                                               OffContent="已關閉"
                                               Toggled="DebugModeToggle_Toggled"/>
-                                <TextBlock Text="開啟後將底層連線與封包紀錄寫入 %LOCALAPPDATA%\QuickShareClone\debug.log"
-                                           FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
+                                    <Run Text="開啟後將底層連線與封包紀錄寫入 "/>
+                                    <Hyperlink Click="OpenDebugFolderLink_Click">
+                                        <Run Text="%LOCALAPPDATA%\QuickShareClone\debug.log"/>
+                                    </Hyperlink>
+                                </TextBlock>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Troubleshoot Overlay -->
+        <Grid x:Name="TroubleshootOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
+            <Border MaxWidth="480" MaxHeight="520" Margin="20" CornerRadius="18" Padding="24,20,12,20"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,*" RowSpacing="16">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                        <TextBlock Text="疑難排解" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="關閉" Click="CloseTroubleshootBtn_Click" CornerRadius="14"/>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,14,0">
+                        <StackPanel Spacing="12">
+                            <Border Padding="14" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="找不到附近的裝置？" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="請確認雙方位於同一區域網路，並關閉 VPN 或 AP 隔離。若電腦找不到手機，請先解鎖並保持手機螢幕亮起（設為所有人或開啟接收畫面）；若是手機傳給電腦，只要電腦端未休眠且常駐系統匣即可。"
+                                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Padding="14" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="對方看不到我的電腦？" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock Text="預設為「已配對過的裝置」。若為首次配對，請暫時切換為「10 分鐘所有人」或「所有人」。"
+                                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Padding="14" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="連線失敗或被防火牆阻擋？" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
+                                        <Run Text="請確認 Windows 防火牆已允許本程式存取私人網路，或以系統管理員執行 "/>
+                                        <Hyperlink Click="OpenScriptsFolderLink_Click">
+                                            <Run Text="scripts\setup-firewall.ps1"/>
+                                        </Hyperlink>
+                                        <Run Text="。"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Padding="14" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="傳輸中斷或需要查錯？" FontSize="14" FontWeight="SemiBold"/>
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
+                                        <Run Text="可至「設定」開啟「偵錯模式」，並點擊開啟 "/>
+                                        <Hyperlink Click="OpenDebugFolderLink_Click">
+                                            <Run Text="debug.log"/>
+                                        </Hyperlink>
+                                        <Run Text=" 所在資料夾查看記錄。"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- About Overlay -->
+        <Grid x:Name="AboutOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
+            <Border MaxWidth="440" MaxHeight="480" Margin="20" CornerRadius="18" Padding="24,20,24,22"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,*" RowSpacing="16">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <TextBlock Text="關於" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="關閉" Click="CloseAboutBtn_Click" CornerRadius="14"/>
+                    </Grid>
+
+                    <StackPanel Grid.Row="1" Spacing="14">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <Border Width="44" Height="44" CornerRadius="22" Background="{StaticResource GoogleBlueBrush}">
+                                <FontIcon Glyph="&#xE8AB;" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="快速分享 (QuickShareClone)" FontSize="16" FontWeight="SemiBold"/>
+                                <TextBlock Text="版本 v0.2.0 · 免登入版 · WinUI 3 + Rust" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock Text="免登入即可透過區域網路與 Android 及 Windows 快速分享（Quick Share）裝置高速互傳檔案與資料夾。"
+                                   FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+
+                        <Border Padding="12" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="架構：WinUI 3 (.NET 8) + Rust Core" FontSize="12"/>
+                                <TextBlock Text="授權：MIT License" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Button Click="OpenGitHubBtn_Click" Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,8">
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE8A7;" FontSize="14"/>
+                                <TextBlock Text="前往 GitHub 專案頁面" FontSize="13" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

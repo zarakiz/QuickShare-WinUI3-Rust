@@ -14,6 +14,15 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         _window = new MainWindow();
-        _window.Activate();
+        bool startMinimized = Environment.GetCommandLineArgs()
+            .Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+        if (startMinimized)
+        {
+            _window.AppWindow.Hide();
+        }
+        else
+        {
+            _window.Activate();
+        }
     }
 }
