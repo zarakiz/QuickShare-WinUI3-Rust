@@ -53,4 +53,5 @@ dotnet build app\QuickShareClone.App.csproj --no-restore -c Release -p:Platform=
 
 1. 手機與電腦需處於**同一個區域網路（Wi-Fi）**，且建議開啟電腦藍牙以獲得最佳探索體驗。
 2. 首次執行時請允許 Windows Defender 防火牆放行 `QuickShareClone.App.exe` 的連入連線（或以系統管理員執行 `scripts\setup-firewall.ps1` 一鍵放行），否則手機端會無法連入電腦 TCP 連接埠。
-3. 若需開啟底層封包除錯日誌，可直接於程式右上角「**設定 → 偵錯模式**」切換開關，日誌會寫入 `%LOCALAPPDATA%\QuickShareClone\debug.log`。
+3. 無法與官方版快速分享同時執行，兩者共用 mDNS 與藍牙廣播會互相衝突，可能導致手機找不到電腦，請先關閉原版。
+4. 若需開啟底層封包除錯日誌，可直接於程式右上角「**設定 → 偵錯模式**」切換開關，日誌會寫入 `%LOCALAPPDATA%\QuickShareClone\debug.log`。
