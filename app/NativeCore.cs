@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,8 +35,30 @@ public sealed class NearbyDevice
     [JsonPropertyName("is_paired")] public bool IsPaired { get; set; }
 }
 
-public sealed class TransferSnapshot
+public sealed class TransferSnapshot : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void UpdateFrom(TransferSnapshot src)
+    {
+        Direction = src.Direction;
+        Status = src.Status;
+        PeerId = src.PeerId;
+        PeerName = src.PeerName;
+        IsPaired = src.IsPaired;
+        PinCode = src.PinCode;
+        FilesDone = src.FilesDone;
+        TotalFiles = src.TotalFiles;
+        CurrentFile = src.CurrentFile;
+        BytesTransferred = src.BytesTransferred;
+        TotalBytes = src.TotalBytes;
+        SpeedBps = src.SpeedBps;
+        EtaSeconds = src.EtaSeconds;
+        ErrorMessage = src.ErrorMessage;
+        SavedDir = src.SavedDir;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
+
     [JsonPropertyName("transfer_id")] public string TransferId { get; set; } = "";
     [JsonPropertyName("direction")] public string Direction { get; set; } = "";
     [JsonPropertyName("status")] public string Status { get; set; } = "";

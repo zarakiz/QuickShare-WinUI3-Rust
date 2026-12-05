@@ -235,18 +235,13 @@ impl DiscoveryService {
         Ok(svc)
     }
 
-    pub fn update_advertisement(&self, device_name: &str, visible_to_everyone: bool) -> Result<(), String> {
-        let mut guard = self.current_fullname.lock().unwrap();
-        if let Some(old) = guard.take() {
-            let _ = self.daemon.unregister(&old);
-        }
-
+    fn build_service_info(&self, device_name: &str, visible_to_everyone: bool) -> Result<ServiceInfo, String> {
         let instance = encode_endpoint_name(&self.my_endpoint_id);
         let host = format!("{}.local.", self.my_endpoint_id);
         let n_b64 = URL_SAFE_NO_PAD.encode(encode_endpoint_info(device_name, visible_to_everyone));
         let props = [("n", n_b64.as_str())];
 
-        let info = ServiceInfo::new(
+        ServiceInfo::new(
             SERVICE_TYPE,
             &instance,
             &host,
@@ -254,9 +249,28 @@ impl DiscoveryService {
             self.port,
             &props[..],
         )
-        .map_err(|e| format!("ServiceInfo error: {e}"))?
-        .enable_addr_auto();
+        .map_err(|e| format!("ServiceInfo error: {e}"))
+        .map(|info| info.enable_addr_auto())
+    }
 
+    pub fn update_advertisement(&self, device_name: &str, visible_to_everyone: bool) -> Result<(), String> {
+        let mut guard = self.current_fullname.lock().unwrap();
+        if let Some(old) = guard.take() {
+            let _ = self.daemon.unregister(&old);
+        }
+
+        let info = self.build_service_info(device_name, visible_to_everyone)?;
+        let fullname = info.get_fullname().to_string();
+        self.daemon
+            .register(info)
+            .map_err(|e| format!("mDNS register error: {e}"))?;
+        *guard = Some(fullname);
+        Ok(())
+    }
+
+    pub fn refresh_advertisement(&self, device_name: &str, visible_to_everyone: bool) -> Result<(), String> {
+        let mut guard = self.current_fullname.lock().unwrap();
+        let info = self.build_service_info(device_name, visible_to_everyone)?;
         let fullname = info.get_fullname().to_string();
         self.daemon
             .register(info)

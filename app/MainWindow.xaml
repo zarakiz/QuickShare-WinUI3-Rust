@@ -8,16 +8,16 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootGrid" RowDefinitions="48,*" Background="Transparent" SizeChanged="RootGrid_SizeChanged">
+    <Grid x:Name="RootGrid" RowDefinitions="48,*" Background="{ThemeResource WindowBaseBrush}" SizeChanged="RootGrid_SizeChanged">
         <!-- Custom Title Bar / Header -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,140,0" ColumnDefinitions="Auto,*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border Width="28" Height="28" CornerRadius="14" Background="{StaticResource GoogleBlueBrush}">
+                <Border Width="28" Height="28" CornerRadius="14" Background="{ThemeResource GoogleBlueBrush}">
                     <FontIcon Glyph="&#xE8AB;" FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <TextBlock Text="快速分享" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <Border Padding="8,2" CornerRadius="10" Background="{StaticResource GoogleBlueSoftBrush}" VerticalAlignment="Center">
-                    <TextBlock Text="免登入版" FontSize="11" Foreground="{StaticResource GoogleBlueBrush}" FontWeight="SemiBold"/>
+                <Border Padding="8,2" CornerRadius="10" Background="{ThemeResource GoogleBlueSoftBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="免登入版" FontSize="11" Foreground="{ThemeResource GoogleBlueBrush}" FontWeight="SemiBold"/>
                 </Border>
             </StackPanel>
 
@@ -71,8 +71,8 @@
                 <Grid x:Name="LeftColumnGrid" Grid.Column="0" Grid.Row="0" RowDefinitions="Auto,*" RowSpacing="16">
                 <!-- Visibility & Device Card -->
                 <Border Grid.Row="0"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource SlateCardBrush}"
+                        BorderBrush="{ThemeResource SlateBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="16"
                         Padding="18">
@@ -83,8 +83,8 @@
                                 <TextBlock Text="本機裝置名稱" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                             <Border x:Name="CountdownBadge" Grid.Column="1" Visibility="Collapsed"
-                                    Padding="10,4" CornerRadius="12" Background="{StaticResource GoogleBlueSoftBrush}" VerticalAlignment="Center">
-                                <TextBlock x:Name="CountdownText" Text="10:00" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource GoogleBlueBrush}"/>
+                                    Padding="10,4" CornerRadius="12" Background="{ThemeResource GoogleBlueSoftBrush}" VerticalAlignment="Center">
+                                <TextBlock x:Name="CountdownText" Text="10:00" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource GoogleBlueBrush}"/>
                             </Border>
                         </Grid>
 
@@ -112,16 +112,16 @@
 
                 <!-- Receive / Active Transfer Status Card -->
                 <Border x:Name="StatusCardBorder" Grid.Row="1"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource SlateCardBrush}"
+                        BorderBrush="{ThemeResource SlateBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="16"
                         Padding="20">
                     <Grid>
                         <!-- Idle View -->
                         <StackPanel x:Name="IdleStatusPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
-                            <Border Width="88" Height="88" CornerRadius="44" Background="{StaticResource GoogleBlueSoftBrush}" HorizontalAlignment="Center">
-                                <FontIcon x:Name="IdleStatusIcon" Glyph="&#xE896;" FontSize="36" Foreground="{StaticResource GoogleBlueBrush}"/>
+                            <Border Width="88" Height="88" CornerRadius="44" Background="{ThemeResource GoogleBlueSoftBrush}" HorizontalAlignment="Center">
+                                <FontIcon x:Name="IdleStatusIcon" Glyph="&#xE896;" FontSize="36" Foreground="{ThemeResource GoogleBlueBrush}"/>
                             </Border>
                             <TextBlock x:Name="IdleStatusTitle" Text="準備好接收檔案" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                             <TextBlock x:Name="IdleStatusSubtitle" Text="目前僅限已配對過的裝置可與您分享"
@@ -140,19 +140,21 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:TransferSnapshot" xmlns:local="using:QuickShareClone.App">
                                     <Border Padding="14" CornerRadius="12"
-                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                            Background="{ThemeResource SlateSecondaryBrush}"
+                                            BorderBrush="{ThemeResource SlateBorderBrush}"
+                                            BorderThickness="1">
                                         <StackPanel Spacing="10">
                                             <!-- Pending PIN Approval -->
-                                            <StackPanel Visibility="{x:Bind IsPendingApproval}" Spacing="10">
+                                            <StackPanel Visibility="{x:Bind IsPendingApproval, Mode=OneWay}" Spacing="10">
                                                 <StackPanel Spacing="2">
-                                                    <TextBlock Text="收到分享請求" FontSize="12" Foreground="{StaticResource GoogleBlueBrush}" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{x:Bind ApprovalPeerText}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                    <TextBlock Text="{x:Bind ApprovalSummaryText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    <TextBlock Text="收到分享請求" FontSize="12" Foreground="{ThemeResource GoogleBlueBrush}" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{x:Bind ApprovalPeerText, Mode=OneWay}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{x:Bind ApprovalSummaryText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                                 </StackPanel>
-                                                <Border Padding="8" CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                                <Border Padding="8" CornerRadius="10" Background="{ThemeResource SlateCardBrush}">
                                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                                                         <TextBlock Text="PIN：" VerticalAlignment="Center" FontSize="12"/>
-                                                        <TextBlock Text="{x:Bind PinCode}" FontSize="18" FontWeight="Bold" CharacterSpacing="100"/>
+                                                        <TextBlock Text="{x:Bind PinCode, Mode=OneWay}" FontSize="18" FontWeight="Bold" CharacterSpacing="100"/>
                                                     </StackPanel>
                                                 </Border>
                                                 <Grid ColumnSpacing="8" ColumnDefinitions="*,*">
@@ -163,25 +165,25 @@
                                             </StackPanel>
 
                                             <!-- Active / Completed Transfer -->
-                                            <StackPanel Visibility="{x:Bind IsTransferCard}" Spacing="8">
+                                            <StackPanel Visibility="{x:Bind IsTransferCard, Mode=OneWay}" Spacing="8">
                                                 <Grid ColumnDefinitions="*,Auto">
-                                                    <TextBlock Text="{x:Bind TitleText}" FontSize="15" FontWeight="SemiBold"/>
-                                                    <Border Grid.Column="1" Padding="6,2" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                                                        <TextBlock Text="{x:Bind PinBadgeText}" FontSize="11" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{x:Bind TitleText, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"/>
+                                                    <Border Grid.Column="1" Padding="6,2" CornerRadius="8" Background="{ThemeResource SlateCardBrush}">
+                                                        <TextBlock Text="{x:Bind PinBadgeText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold"/>
                                                     </Border>
                                                 </Grid>
-                                                <TextBlock Text="{x:Bind PeerDisplayText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <TextBlock Text="{x:Bind FileProgressText}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                                <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind ProgressPercent}" Height="6" CornerRadius="3"/>
+                                                <TextBlock Text="{x:Bind PeerDisplayText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock Text="{x:Bind FileProgressText, Mode=OneWay}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind ProgressPercent, Mode=OneWay}" Height="6" CornerRadius="3"/>
                                                 <Grid ColumnDefinitions="*,Auto">
-                                                    <TextBlock Text="{x:Bind BytesText}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                    <TextBlock Grid.Column="1" Text="{x:Bind SpeedText}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource GoogleBlueBrush}"/>
+                                                    <TextBlock Text="{x:Bind BytesText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind SpeedText, Mode=OneWay}" FontSize="12" FontWeight="Bold" Foreground="{ThemeResource GoogleBlueBrush}"/>
                                                 </Grid>
-                                                <TextBlock Text="{x:Bind EtaText}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock Text="{x:Bind EtaText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                                                    <Button Content="取消" Visibility="{x:Bind IsInProgress}" Tag="{x:Bind TransferId}" Click="CancelTransferBtn_Click" CornerRadius="14"/>
-                                                    <Button Content="開啟資料夾" Visibility="{x:Bind ShowOpenFolder}" Tag="{x:Bind SavedDir}" Click="OpenFolderBtn_Click" CornerRadius="14"/>
-                                                    <Button Content="完成" Visibility="{x:Bind IsFinished}" Tag="{x:Bind TransferId}" Click="DoneTransferBtn_Click" Style="{StaticResource AccentButtonStyle}" CornerRadius="14"/>
+                                                    <Button Content="取消" Visibility="{x:Bind IsInProgress, Mode=OneWay}" Tag="{x:Bind TransferId}" Click="CancelTransferBtn_Click" CornerRadius="14"/>
+                                                    <Button Content="開啟資料夾" Visibility="{x:Bind ShowOpenFolder, Mode=OneWay}" Tag="{x:Bind SavedDir, Mode=OneWay}" Click="OpenFolderBtn_Click" CornerRadius="14"/>
+                                                    <Button Content="完成" Visibility="{x:Bind IsFinished, Mode=OneWay}" Tag="{x:Bind TransferId}" Click="DoneTransferBtn_Click" Style="{StaticResource AccentButtonStyle}" CornerRadius="14"/>
                                                 </StackPanel>
                                             </StackPanel>
                                         </StackPanel>
@@ -195,8 +197,8 @@
 
             <!-- Right Column: Send Drop Zone & Nearby Devices -->
             <Border x:Name="RightColumnBorder" Grid.Column="1" Grid.Row="0"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource SlateCardBrush}"
+                    BorderBrush="{ThemeResource SlateBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
                     Padding="24"
@@ -208,12 +210,12 @@
                     <Border Grid.Row="0"
                             CornerRadius="14"
                             BorderThickness="1.5"
-                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                            Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                            BorderBrush="{ThemeResource SlateBorderBrush}"
+                            Background="{ThemeResource SlateSecondaryBrush}"
                             Padding="24">
                         <StackPanel Spacing="12" HorizontalAlignment="Center">
-                            <Border Width="56" Height="56" CornerRadius="28" Background="{StaticResource GoogleBlueSoftBrush}" HorizontalAlignment="Center">
-                                <FontIcon Glyph="&#xE898;" FontSize="24" Foreground="{StaticResource GoogleBlueBrush}"/>
+                            <Border Width="56" Height="56" CornerRadius="28" Background="{ThemeResource GoogleBlueSoftBrush}" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE898;" FontSize="24" Foreground="{ThemeResource GoogleBlueBrush}"/>
                             </Border>
                             <TextBlock Text="拖放檔案或資料夾即可傳送" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
@@ -225,10 +227,10 @@
 
                     <!-- Staged Files Summary -->
                     <Border x:Name="StagedFilesBar" Grid.Row="1" Visibility="Collapsed"
-                            Padding="14,10" CornerRadius="12" Background="{StaticResource GoogleBlueSoftBrush}">
+                            Padding="14,10" CornerRadius="12" Background="{ThemeResource GoogleBlueSoftBrush}">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="StagedSummaryText" Text="已選取 0 個項目" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource GoogleBlueBrush}"/>
+                                <TextBlock x:Name="StagedSummaryText" Text="已選取 0 個項目" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource GoogleBlueBrush}"/>
                                 <TextBlock x:Name="StagedDetailText" Text="" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                             <Button Grid.Column="1" Content="清除" Click="ClearStagedBtn_Click" CornerRadius="14"/>
@@ -247,20 +249,25 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:NearbyDevice" xmlns:local="using:QuickShareClone.App">
                                     <Border Padding="12" Margin="0,4" CornerRadius="12"
-                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                            Background="{ThemeResource SlateSecondaryBrush}"
+                                            BorderBrush="{ThemeResource SlateBorderBrush}"
+                                            BorderThickness="1">
                                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                            <Border Width="40" Height="40" CornerRadius="20" Background="{StaticResource GoogleBlueSoftBrush}">
-                                                <FontIcon Glyph="&#xE7F4;" FontSize="18" Foreground="{StaticResource GoogleBlueBrush}"/>
+                                            <Border Width="40" Height="40" CornerRadius="20" Background="{ThemeResource GoogleBlueSoftBrush}">
+                                                <FontIcon Glyph="&#xE7F4;" FontSize="18" Foreground="{ThemeResource GoogleBlueBrush}"/>
                                             </Border>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                                 <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold"/>
                                                 <TextBlock Text="{x:Bind Ip}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <Border Visibility="{x:Bind IsPaired}" Padding="8,2" CornerRadius="8" Background="#221E8E3E">
-                                                    <TextBlock Text="已配對" FontSize="11" Foreground="#1E8E3E" FontWeight="SemiBold"/>
+                                                <Border Visibility="{x:Bind IsPaired}" Padding="8,2" CornerRadius="8"
+                                                        Background="{ThemeResource PairedBadgeBgBrush}"
+                                                        BorderBrush="{ThemeResource PairedBadgeBorderBrush}"
+                                                        BorderThickness="1">
+                                                    <TextBlock Text="已配對" FontSize="11" Foreground="{ThemeResource PairedBadgeFgBrush}" FontWeight="SemiBold"/>
                                                 </Border>
-                                                <FontIcon Glyph="&#xE724;" FontSize="14" Foreground="{StaticResource GoogleBlueBrush}"/>
+                                                <FontIcon Glyph="&#xE724;" FontSize="14" Foreground="{ThemeResource GoogleBlueBrush}"/>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
@@ -281,8 +288,8 @@
         <!-- Settings Overlay -->
         <Grid x:Name="SettingsOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
             <Border MaxWidth="480" MaxHeight="560" Margin="20" CornerRadius="18" Padding="24,20,12,20"
-                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource ModalSurfaceBrush}"
+                    BorderBrush="{ThemeResource SlateBorderBrush}"
                     BorderThickness="1"
                     HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,*" RowSpacing="16">
@@ -386,8 +393,8 @@
         <!-- Troubleshoot Overlay -->
         <Grid x:Name="TroubleshootOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
             <Border MaxWidth="480" MaxHeight="520" Margin="20" CornerRadius="18" Padding="24,20,12,20"
-                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource ModalSurfaceBrush}"
+                    BorderBrush="{ThemeResource SlateBorderBrush}"
                     BorderThickness="1"
                     HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,*" RowSpacing="16">
@@ -447,9 +454,9 @@
 
         <!-- About Overlay -->
         <Grid x:Name="AboutOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#80000000">
-            <Border MaxWidth="440" MaxHeight="480" Margin="20" CornerRadius="18" Padding="24,20,24,22"
-                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border MaxWidth="440" MaxHeight="540" Margin="20" CornerRadius="18" Padding="24,20,24,22"
+                    Background="{ThemeResource ModalSurfaceBrush}"
+                    BorderBrush="{ThemeResource SlateBorderBrush}"
                     BorderThickness="1"
                     HorizontalAlignment="Stretch" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,*" RowSpacing="16">
@@ -460,22 +467,41 @@
 
                     <StackPanel Grid.Row="1" Spacing="14">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <Border Width="44" Height="44" CornerRadius="22" Background="{StaticResource GoogleBlueBrush}">
+                            <Border Width="44" Height="44" CornerRadius="22" Background="{ThemeResource GoogleBlueBrush}">
                                 <FontIcon Glyph="&#xE8AB;" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="快速分享 (QuickShareClone)" FontSize="16" FontWeight="SemiBold"/>
-                                <TextBlock Text="版本 v0.2.0 · 免登入版 · WinUI 3 + Rust" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="版本 v0.3.0 · 免登入版 · WinUI 3 + Rust" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                         </StackPanel>
 
                         <TextBlock Text="免登入即可透過區域網路與 Android 及 Windows 快速分享（Quick Share）裝置高速互傳檔案與資料夾。"
                                    FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
 
-                        <Border Padding="12" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <Border Padding="12" CornerRadius="12" Background="{ThemeResource SlateSecondaryBrush}"
+                                BorderBrush="{ThemeResource SlateBorderBrush}" BorderThickness="1">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="架構：WinUI 3 (.NET 8) + Rust Core" FontSize="12"/>
                                 <TextBlock Text="授權：MIT License" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Update Section -->
+                        <Border Padding="12" CornerRadius="12" Background="{ThemeResource SlateSecondaryBrush}"
+                                BorderBrush="{ThemeResource SlateBorderBrush}" BorderThickness="1">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <CheckBox x:Name="AutoUpdateCheckBox"
+                                              Content="自動更新（每日檢查一次）"
+                                              VerticalAlignment="Center"
+                                              Checked="AutoUpdateCheckBox_Changed"
+                                              Unchecked="AutoUpdateCheckBox_Changed"/>
+                                    <Button x:Name="CheckUpdateBtn" Grid.Column="1" Content="檢查更新"
+                                            Click="CheckUpdateBtn_Click" CornerRadius="12" Padding="12,6"/>
+                                </Grid>
+                                <TextBlock x:Name="UpdateStatusText" Text="" Visibility="Collapsed"
+                                           FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

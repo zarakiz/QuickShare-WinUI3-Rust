@@ -4,18 +4,24 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="快速分享傳輸">
 
-    <Window.SystemBackdrop>
-        <MicaBackdrop />
-    </Window.SystemBackdrop>
-
     <Border x:Name="RootBorder"
-            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="10"
-            Padding="10,8">
+            Padding="10,8"
+            PointerPressed="RootBorder_PointerPressed"
+            PointerMoved="RootBorder_PointerMoved"
+            PointerReleased="RootBorder_PointerReleased"
+            PointerCaptureLost="RootBorder_PointerCaptureLost">
         <Border.ContextFlyout>
-            <MenuFlyout>
+            <MenuFlyout x:Name="RightClickMenu">
+                <MenuFlyoutItem Text="不透明度" Click="OpacityMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE790;"/>
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator/>
                 <MenuFlyoutItem Text="關閉" Click="CloseMenuItem_Click">
                     <MenuFlyoutItem.Icon>
                         <FontIcon Glyph="&#xE711;"/>
@@ -23,6 +29,19 @@
                 </MenuFlyoutItem>
             </MenuFlyout>
         </Border.ContextFlyout>
+        <FlyoutBase.AttachedFlyout>
+            <Flyout x:Name="OpacityFlyout" Placement="Top">
+                <StackPanel Width="188" Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="不透明度" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="OpacityPercentText" Grid.Column="1" Text="95%" FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Slider x:Name="OpacitySlider" Minimum="25" Maximum="100" StepFrequency="1" Value="95"
+                            ValueChanged="OpacitySlider_ValueChanged"/>
+                </StackPanel>
+            </Flyout>
+        </FlyoutBase.AttachedFlyout>
 
         <Viewbox Stretch="Uniform">
             <Grid Width="268" Height="92">
@@ -35,9 +54,9 @@
                     <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
                         <TextBlock x:Name="ApprovalSizeText" Text="10.0 MB" FontSize="11"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        <Border Padding="6,1" CornerRadius="6" Background="{StaticResource GoogleBlueSoftBrush}">
+                        <Border Padding="6,1" CornerRadius="6" Background="{ThemeResource GoogleBlueSoftBrush}">
                             <TextBlock x:Name="ApprovalPinText" Text="PIN 1234" FontSize="11" FontWeight="Bold"
-                                       Foreground="{StaticResource GoogleBlueBrush}"/>
+                                       Foreground="{ThemeResource GoogleBlueBrush}"/>
                         </Border>
                     </StackPanel>
                     <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8" VerticalAlignment="Bottom">
@@ -59,11 +78,11 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextTrimming="CharacterEllipsis"/>
                             <TextBlock x:Name="SpeedText" Text="0.0 MB/s" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{StaticResource GoogleBlueBrush}"/>
+                                       Foreground="{ThemeResource GoogleBlueBrush}"/>
                         </StackPanel>
                         <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%"
                                    FontSize="30" FontWeight="Bold"
-                                   Foreground="{StaticResource GoogleBlueBrush}"
+                                   Foreground="{ThemeResource GoogleBlueBrush}"
                                    VerticalAlignment="Center"/>
                     </Grid>
 

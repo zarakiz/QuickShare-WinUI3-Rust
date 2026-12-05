@@ -11,6 +11,7 @@ use p256::{
     elliptic_curve::sec1::{FromEncodedPoint, ToEncodedPoint},
     EncodedPoint, PublicKey,
 };
+use prost::encoding::{decode_key, decode_varint, skip_field, DecodeContext, WireType};
 use prost::Message;
 use rand::RngCore;
 use sha2::{Digest, Sha256, Sha512};
@@ -26,8 +27,10 @@ const MAX_FRAME_SIZE: usize = 32 * 1024 * 1024;
 
 pub async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, payload: &[u8]) -> std::io::Result<()> {
     let len = payload.len() as u32;
-    writer.write_all(&len.to_be_bytes()).await?;
-    writer.write_all(payload).await?;
+    let mut buf = Vec::with_capacity(4 + payload.len());
+    buf.extend_from_slice(&len.to_be_bytes());
+    buf.extend_from_slice(payload);
+    writer.write_all(&buf).await?;
     writer.flush().await
 }
 
@@ -97,9 +100,9 @@ fn decode_generic_p256(bytes: &[u8]) -> Result<PublicKey, String> {
 
 pub struct D2DSession {
     send_enc_key: [u8; 32],
-    send_hmac_key: [u8; 32],
+    send_hmac: HmacSha256,
     recv_enc_key: [u8; 32],
-    recv_hmac_key: [u8; 32],
+    recv_hmac: HmacSha256,
     send_seq: i32,
     recv_seq: i32,
     pub pin_code: String,
@@ -285,11 +288,16 @@ impl D2DSession {
             (s_enc, s_hmac, c_enc, c_hmac)
         };
 
+        let send_hmac = <HmacSha256 as Mac>::new_from_slice(&send_hmac_key)
+            .expect("HMAC key length is always 32 bytes");
+        let recv_hmac = <HmacSha256 as Mac>::new_from_slice(&recv_hmac_key)
+            .expect("HMAC key length is always 32 bytes");
+
         Self {
             send_enc_key,
-            send_hmac_key,
+            send_hmac,
             recv_enc_key,
-            recv_hmac_key,
+            recv_hmac,
             send_seq: 1,
             recv_seq: 1,
             pin_code,
@@ -305,23 +313,27 @@ impl D2DSession {
         (enc, hmac)
     }
 
-    pub fn encrypt_frame(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    fn encrypt_secure_message(&mut self, plaintext: Vec<u8>) -> Result<SecureMessage, String> {
         let d2d = DeviceToDeviceMessage {
-            message: Some(plaintext.to_vec()),
+            message: Some(plaintext),
             sequence_number: Some(self.send_seq),
-        }
-        .encode_to_vec();
+        };
         self.send_seq += 1;
+
+        let d2d_len = d2d.encoded_len();
+        let mut aes_buf = Vec::with_capacity(d2d_len + 16);
+        d2d.encode(&mut aes_buf)
+            .map_err(|e| format!("d2d encode: {e}"))?;
+        aes_buf.resize(d2d_len + 16, 0);
 
         let mut iv = [0u8; 16];
         rand::thread_rng().fill_bytes(&mut iv);
-        let mut buf = vec![0u8; d2d.len() + 16];
-        buf[..d2d.len()].copy_from_slice(&d2d);
-        let enc = Aes256CbcEnc::new_from_slices(&self.send_enc_key, &iv)
+        let enc_len = Aes256CbcEnc::new_from_slices(&self.send_enc_key, &iv)
             .map_err(|e| format!("aes init: {e}"))?
-            .encrypt_padded_mut::<Pkcs7>(&mut buf, d2d.len())
+            .encrypt_padded_mut::<Pkcs7>(&mut aes_buf, d2d_len)
             .map_err(|e| format!("aes pad: {e}"))?
-            .to_vec();
+            .len();
+        aes_buf.truncate(enc_len);
 
         let meta = GcmMetadata {
             r#type: Some(13), // DEVICE_TO_DEVICE_MESSAGE = 13
@@ -338,49 +350,135 @@ impl D2DSession {
                 iv: Some(iv.to_vec()),
                 public_metadata: Some(meta),
             }),
-            body: Some(enc),
+            body: Some(aes_buf),
         }
         .encode_to_vec();
 
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.send_hmac_key)
-            .map_err(|e| format!("hmac init: {e}"))?;
+        let mut mac = self.send_hmac.clone();
         mac.update(&hb);
         let sig = mac.finalize().into_bytes().to_vec();
 
         Ok(SecureMessage {
             header_and_body: Some(hb),
             signature: Some(sig),
+        })
+    }
+
+    pub fn encrypt_frame(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(self.encrypt_secure_message(plaintext.to_vec())?.encode_to_vec())
+    }
+
+    pub fn encrypt_framed(&mut self, plaintext: Vec<u8>) -> Result<Vec<u8>, String> {
+        let sm = self.encrypt_secure_message(plaintext)?;
+        let mut out = Vec::with_capacity(4 + sm.encoded_len());
+        out.extend_from_slice(&[0u8; 4]);
+        sm.encode(&mut out)
+            .map_err(|e| format!("sm encode: {e}"))?;
+        let payload_len = (out.len() - 4) as u32;
+        out[..4].copy_from_slice(&payload_len.to_be_bytes());
+        Ok(out)
+    }
+
+    pub fn decrypt_frame_in_place<'a>(&mut self, raw: &'a mut [u8]) -> Result<&'a [u8], String> {
+        let mut hb_range: Option<(usize, usize)> = None;
+        let mut sig_range: Option<(usize, usize)> = None;
+        scan_len_fields(raw, 0, |tag, start, end| {
+            match tag {
+                1 => hb_range = Some((start, end)),
+                2 => sig_range = Some((start, end)),
+                _ => {}
+            }
+        })
+        .map_err(|e| format!("SecureMessage decode: {e}"))?;
+
+        let (hb_start, hb_end) = hb_range.ok_or("Missing header_and_body")?;
+        let (sig_start, sig_end) = sig_range.ok_or("Missing signature")?;
+
+        let mut mac = self.recv_hmac.clone();
+        mac.update(&raw[hb_start..hb_end]);
+        mac.verify_slice(&raw[sig_start..sig_end])
+            .map_err(|_| "HMAC verification failed")?;
+
+        let mut hdr_range: Option<(usize, usize)> = None;
+        let mut body_range: Option<(usize, usize)> = None;
+        scan_len_fields(&raw[hb_start..hb_end], hb_start, |tag, start, end| {
+            match tag {
+                1 => hdr_range = Some((start, end)),
+                2 => body_range = Some((start, end)),
+                _ => {}
+            }
+        })
+        .map_err(|e| format!("HeaderAndBody decode: {e}"))?;
+
+        let (hdr_start, hdr_end) = hdr_range.ok_or("Missing header")?;
+        let (body_start, body_end) = body_range.ok_or("Missing body")?;
+
+        let mut iv_range: Option<(usize, usize)> = None;
+        scan_len_fields(&raw[hdr_start..hdr_end], hdr_start, |tag, start, end| {
+            if tag == 5 {
+                iv_range = Some((start, end));
+            }
+        })
+        .map_err(|e| format!("SecureHeader decode: {e}"))?;
+
+        let (iv_start, iv_end) = iv_range.ok_or("Missing iv")?;
+        let mut iv = [0u8; 16];
+        let iv_slice = &raw[iv_start..iv_end];
+        if iv_slice.len() != 16 {
+            return Err("Invalid iv length".into());
         }
-        .encode_to_vec())
+        iv.copy_from_slice(iv_slice);
+
+        let dec_len = Aes256CbcDec::new_from_slices(&self.recv_enc_key, &iv)
+            .map_err(|e| format!("aes dec init: {e}"))?
+            .decrypt_padded_mut::<Pkcs7>(&mut raw[body_start..body_end])
+            .map_err(|e| format!("aes pad error: {e}"))?
+            .len();
+        let dec_end = body_start + dec_len;
+
+        let mut msg_range: Option<(usize, usize)> = None;
+        scan_len_fields(&raw[body_start..dec_end], body_start, |tag, start, end| {
+            if tag == 1 {
+                msg_range = Some((start, end));
+            }
+        })
+        .map_err(|e| format!("D2D decode: {e}"))?;
+
+        self.recv_seq += 1;
+        let (msg_start, msg_end) = msg_range.ok_or("Missing D2D message")?;
+        Ok(&raw[msg_start..msg_end])
     }
 
     pub fn decrypt_frame(&mut self, raw: &[u8]) -> Result<Vec<u8>, String> {
-        let sm = SecureMessage::decode(raw).map_err(|e| format!("SecureMessage decode: {e}"))?;
-        let hb_bytes = sm.header_and_body.ok_or("Missing header_and_body")?;
-        let sig = sm.signature.ok_or("Missing signature")?;
-
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.recv_hmac_key)
-            .map_err(|e| format!("hmac init: {e}"))?;
-        mac.update(&hb_bytes);
-        mac.verify_slice(&sig).map_err(|_| "HMAC verification failed")?;
-
-        let hb = HeaderAndBody::decode(hb_bytes.as_slice())
-            .map_err(|e| format!("HeaderAndBody decode: {e}"))?;
-        let header = hb.header.ok_or("Missing header")?;
-        let iv = header.iv.ok_or("Missing iv")?;
-        let body = hb.body.ok_or("Missing body")?;
-
-        let mut buf = body;
-        let decrypted = Aes256CbcDec::new_from_slices(&self.recv_enc_key, &iv)
-            .map_err(|e| format!("aes dec init: {e}"))?
-            .decrypt_padded_mut::<Pkcs7>(&mut buf)
-            .map_err(|e| format!("aes pad error: {e}"))?;
-
-        let d2d = DeviceToDeviceMessage::decode(decrypted)
-            .map_err(|e| format!("D2D decode: {e}"))?;
-        self.recv_seq += 1;
-        d2d.message.ok_or_else(|| "Missing D2D message".into())
+        let mut buf = raw.to_vec();
+        self.decrypt_frame_in_place(&mut buf).map(|s| s.to_vec())
     }
+}
+
+fn scan_len_fields(
+    slice: &[u8],
+    base_offset: usize,
+    mut on_field: impl FnMut(u32, usize, usize),
+) -> Result<(), String> {
+    let total = slice.len();
+    let mut cur = slice;
+    while !cur.is_empty() {
+        let (tag, wire_type) = decode_key(&mut cur).map_err(|e| e.to_string())?;
+        if wire_type == WireType::LengthDelimited {
+            let len = decode_varint(&mut cur).map_err(|e| e.to_string())? as usize;
+            if len > cur.len() {
+                return Err("truncated length-delimited field".into());
+            }
+            let start = base_offset + (total - cur.len());
+            let end = start + len;
+            cur = &cur[len..];
+            on_field(tag, start, end);
+        } else {
+            skip_field(wire_type, tag, &mut cur, DecodeContext::default())
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 /// Google Nearby Connections `byte_utils::ToFourDigitString`

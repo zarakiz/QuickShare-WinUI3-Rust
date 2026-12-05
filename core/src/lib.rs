@@ -239,4 +239,80 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn end_to_end_multi_file_pipelined_transfer() {
+        let dir = std::env::temp_dir().join(format!("qs_multi_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let cfg1_path = dir.join("sender.json");
+        let cfg2_path = dir.join("receiver.json");
+        let recv_dir = dir.join("received");
+        std::fs::create_dir_all(&recv_dir).unwrap();
+
+        let files_spec: Vec<(&str, Vec<u8>)> = vec![
+            ("empty.txt", Vec::new()),
+            ("small.bin", vec![0x11u8; 4096]),
+            ("large.bin", vec![0x7Eu8; 1_200_000]),
+            ("tail.txt", b"quickshare_pipelined_ok".to_vec()),
+        ];
+
+        let mut src_paths = Vec::new();
+        for (name, data) in &files_spec {
+            let p = dir.join(name);
+            std::fs::write(&p, data).unwrap();
+            src_paths.push(p.to_string_lossy().to_string());
+        }
+
+        let sender = Engine::start(cfg1_path, None).unwrap();
+        let receiver = Engine::start(cfg2_path, None).unwrap();
+        receiver.set_save_dir(recv_dir.to_string_lossy().to_string());
+        receiver.set_visibility(VisibilityMode::Everyone);
+
+        let mut target_id = None;
+        let recv_snap: EngineSnapshot = serde_json::from_str(&receiver.snapshot_json()).unwrap();
+        let recv_ep_id = discovery::endpoint_id_from_device_id(&recv_snap.device_id);
+        for _ in 0..30 {
+            let snap: EngineSnapshot = serde_json::from_str(&sender.snapshot_json()).unwrap();
+            if let Some(d) = snap.nearby_devices.iter().find(|d| d.id == recv_ep_id) {
+                target_id = Some(d.id.clone());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        if let Some(tid) = target_id {
+            sender.send_files(tid, src_paths).unwrap();
+
+            let mut transfer_id = None;
+            for _ in 0..30 {
+                let rs: EngineSnapshot = serde_json::from_str(&receiver.snapshot_json()).unwrap();
+                if let Some(t) = rs.transfers.iter().find(|t| t.status == TransferStatus::WaitingForPinAcceptance) {
+                    transfer_id = Some(t.transfer_id.clone());
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let tid = transfer_id.expect("receiver should receive multi-file offer");
+            assert!(receiver.accept_transfer(&tid, false));
+
+            let mut completed = false;
+            for _ in 0..60 {
+                let rs: EngineSnapshot = serde_json::from_str(&receiver.snapshot_json()).unwrap();
+                if rs.transfers.iter().any(|t| t.status == TransferStatus::Completed) {
+                    completed = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(completed, "multi-file transfer should complete");
+
+            for (name, expected) in &files_spec {
+                let actual = std::fs::read(recv_dir.join(name)).unwrap();
+                assert_eq!(&actual, expected, "content mismatch for {name}");
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

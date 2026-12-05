@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use windows::Devices::Bluetooth::Advertisement::{
     BluetoothLEAdvertisement, BluetoothLEAdvertisementDataSection,
-    BluetoothLEAdvertisementPublisher,
+    BluetoothLEAdvertisementPublisher, BluetoothLEAdvertisementPublisherStatus,
 };
 use windows::Storage::Streams::DataWriter;
 
@@ -29,6 +29,31 @@ impl BleAdvertiser {
         }
 
         // Best-effort Windows BLE 0xFEF3 Fast Initiation / Nearby Share advertisement
+        if let Ok(pub_inst) = Self::create_publisher() {
+            if pub_inst.Start().is_ok() {
+                *guard = Some(pub_inst);
+            }
+        }
+    }
+
+    pub fn ensure_active(&self) {
+        let mut guard = self.publisher.lock().unwrap();
+        let needs_restart = match guard.as_ref() {
+            Some(pub_inst) => match pub_inst.Status() {
+                Ok(
+                    BluetoothLEAdvertisementPublisherStatus::Started
+                    | BluetoothLEAdvertisementPublisherStatus::Waiting,
+                ) => false,
+                _ => true,
+            },
+            None => true,
+        };
+        if !needs_restart {
+            return;
+        }
+        if let Some(old) = guard.take() {
+            let _ = old.Stop();
+        }
         if let Ok(pub_inst) = Self::create_publisher() {
             if pub_inst.Start().is_ok() {
                 *guard = Some(pub_inst);

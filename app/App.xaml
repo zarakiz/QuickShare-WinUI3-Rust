@@ -7,8 +7,42 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="GoogleBlueBrush" Color="#1A73E8"/>
-            <SolidColorBrush x:Key="GoogleBlueSoftBrush" Color="#1F1A73E8"/>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="GoogleBlueBrush" Color="#1A73E8"/>
+                    <SolidColorBrush x:Key="GoogleBlueSoftBrush" Color="#1F1A73E8"/>
+                    <SolidColorBrush x:Key="WindowBaseBrush" Color="Transparent"/>
+                    <SolidColorBrush x:Key="SlateCardBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="SlateSecondaryBrush" Color="#F3F5F8"/>
+                    <SolidColorBrush x:Key="SlateBorderBrush" Color="#E0E3E8"/>
+                    <SolidColorBrush x:Key="ModalSurfaceBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="PairedBadgeBgBrush" Color="#221E8E3E"/>
+                    <SolidColorBrush x:Key="PairedBadgeFgBrush" Color="#1E8E3E"/>
+                    <SolidColorBrush x:Key="PairedBadgeBorderBrush" Color="#331E8E3E"/>
+                </ResourceDictionary>
+
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="GoogleBlueBrush" Color="#4C8DF6"/>
+                    <SolidColorBrush x:Key="GoogleBlueSoftBrush" Color="#264C8DF6"/>
+                    <SolidColorBrush x:Key="WindowBaseBrush" Color="#131518"/>
+                    <SolidColorBrush x:Key="SlateCardBrush" Color="#1C1F24"/>
+                    <SolidColorBrush x:Key="SlateSecondaryBrush" Color="#252930"/>
+                    <SolidColorBrush x:Key="SlateBorderBrush" Color="#323741"/>
+                    <SolidColorBrush x:Key="ModalSurfaceBrush" Color="#1C1F24"/>
+                    <SolidColorBrush x:Key="PairedBadgeBgBrush" Color="#183324"/>
+                    <SolidColorBrush x:Key="PairedBadgeFgBrush" Color="#6DD58C"/>
+                    <SolidColorBrush x:Key="PairedBadgeBorderBrush" Color="#556DD58C"/>
+
+                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#4C8DF6"/>
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#639DF8"/>
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#3B7CE4"/>
+                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#0B1E3D"/>
+                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#0B1E3D"/>
+                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#0B1E3D"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
             <SolidColorBrush x:Key="GoogleGreenBrush" Color="#1E8E3E"/>
             <SolidColorBrush x:Key="GoogleRedBrush" Color="#D93025"/>
         </ResourceDictionary>

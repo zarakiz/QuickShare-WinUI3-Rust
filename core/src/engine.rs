@@ -20,10 +20,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::fs::{self, File};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
+use tokio::fs;
+use tokio::io::{AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{oneshot, Semaphore};
+use tokio::sync::{mpsc, oneshot, Semaphore};
 use uuid::Uuid;
 use walkdir::WalkDir;
 
@@ -213,12 +213,14 @@ impl Engine {
             }
         });
 
-        // 1-second timer for 10-minute mode countdown & auto-revert
+        // 1-second timer for 10-minute mode countdown & auto-revert, plus 30s presence refresh
         let eng_timer = Arc::downgrade(&engine);
         engine.runtime.spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(1));
+            let mut ticks: u64 = 0;
             loop {
                 interval.tick().await;
+                ticks = ticks.wrapping_add(1);
                 let Some(eng) = eng_timer.upgrade() else {
                     break;
                 };
@@ -235,6 +237,9 @@ impl Engine {
                 };
                 if let Some(_name) = expired_name {
                     // Keep BLE and mDNS active; visibility enforcement is handled in handle_incoming
+                }
+                if ticks % 30 == 0 {
+                    eng.refresh_presence();
                 }
                 if should_emit {
                     eng.emit_snapshot();
@@ -325,13 +330,17 @@ impl Engine {
         }
     }
 
+    fn refresh_presence(&self) {
+        self.ble.ensure_active();
+    }
+
     pub fn set_visibility(&self, mode: VisibilityMode) {
         {
             let mut cfg = self.config.lock().unwrap();
             cfg.set_visibility(mode, now_unix());
             let _ = cfg.save(&self.config_path);
         }
-        self.ble.set_active(true);
+        self.refresh_presence();
         self.emit_snapshot();
     }
 
@@ -520,6 +529,7 @@ impl Engine {
             let mut stream = TcpStream::connect(&addr)
                 .await
                 .map_err(|e| format!("連線失敗: {e}"))?;
+            let _ = stream.set_nodelay(true);
 
             let (my_ep, my_name) = {
                 let cfg = self.config.lock().unwrap();
@@ -674,86 +684,197 @@ impl Engine {
             let mut tracker = SpeedTracker::new();
             let mut sent_total: u64 = 0;
 
-            for (idx, (path, name, size)) in files.iter().enumerate() {
-                let pid = payload_ids[idx];
-                let mut f = File::open(path)
-                    .await
-                    .map_err(|e| format!("開啟檔案失敗: {e}"))?;
-                let mut buf = vec![0u8; CHUNK_SIZE];
-                let mut offset: i64 = 0;
+            struct OutgoingChunk {
+                file_idx: usize,
+                pid: i64,
+                name: String,
+                size: u64,
+                offset: i64,
+                data: Vec<u8>,
+                is_last: bool,
+            }
 
-                loop {
-                    if cancel_flag.load(Ordering::SeqCst) {
-                        self.update_transfer_status(&transfer_id, TransferStatus::Cancelled, None);
-                        return Ok(());
+            let (tx, mut rx) = mpsc::channel::<Result<OutgoingChunk, String>>(32);
+            let total_files_count = files.len();
+            let reader_files = files.clone();
+            let reader_pids = payload_ids.clone();
+            let reader_cancel = cancel_flag.clone();
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut buf = vec![0u8; CHUNK_SIZE];
+                for (idx, (path, name, size)) in reader_files.into_iter().enumerate() {
+                    let pid = reader_pids[idx];
+                    let mut f = match std::fs::File::open(&path) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            let _ = tx.blocking_send(Err(format!("開啟檔案失敗: {e}")));
+                            return;
+                        }
+                    };
+                    let mut offset: i64 = 0;
+
+                    loop {
+                        if reader_cancel.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        let n = match f.read(&mut buf) {
+                            Ok(n) => n,
+                            Err(e) => {
+                                let _ = tx.blocking_send(Err(format!("讀取檔案失敗: {e}")));
+                                return;
+                            }
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        if tx
+                            .blocking_send(Ok(OutgoingChunk {
+                                file_idx: idx,
+                                pid,
+                                name: name.clone(),
+                                size,
+                                offset,
+                                data: buf[..n].to_vec(),
+                                is_last: false,
+                            }))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        offset += n as i64;
                     }
-                    let n = f.read(&mut buf).await.map_err(|e| format!("讀取檔案失敗: {e}"))?;
-                    if n == 0 {
+
+                    if tx
+                        .blocking_send(Ok(OutgoingChunk {
+                            file_idx: idx,
+                            pid,
+                            name,
+                            size,
+                            offset,
+                            data: Vec::new(),
+                            is_last: true,
+                        }))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+
+            struct OutgoingMeta {
+                file_idx: usize,
+                name: String,
+                data_len: u64,
+                is_last: bool,
+            }
+
+            let (enc_tx, mut enc_rx) = mpsc::channel::<Result<(OutgoingMeta, Vec<u8>), String>>(8);
+            let enc_cancel = cancel_flag.clone();
+            let enc_handle = tokio::spawn(async move {
+                while let Some(item) = rx.recv().await {
+                    if enc_cancel.load(Ordering::SeqCst) {
                         break;
                     }
-                    let chunk_frame = OfflineFrame {
+                    let chunk = match item {
+                        Ok(c) => c,
+                        Err(e) => {
+                            let _ = enc_tx.send(Err(e)).await;
+                            return Err("讀取取消".to_string());
+                        }
+                    };
+                    let data_len = chunk.data.len() as u64;
+                    let meta = OutgoingMeta {
+                        file_idx: chunk.file_idx,
+                        name: chunk.name.clone(),
+                        data_len,
+                        is_last: chunk.is_last,
+                    };
+                    let frame = OfflineFrame {
                         version: Some(1),
                         v1: Some(OfflineV1Frame {
                             r#type: Some(offline_type::PAYLOAD_TRANSFER),
                             payload_transfer: Some(PayloadTransferFrame {
                                 packet_type: Some(1), // DATA
                                 payload_header: Some(PayloadHeader {
-                                    id: Some(pid),
+                                    id: Some(chunk.pid),
                                     r#type: Some(2), // FILE
-                                    total_size: Some(*size as i64),
+                                    total_size: Some(chunk.size as i64),
                                     is_sensitive: Some(false),
-                                    file_name: Some(name.clone()),
+                                    file_name: Some(chunk.name),
                                     parent_folder: None,
                                 }),
                                 payload_chunk: Some(PayloadChunk {
-                                    offset: Some(offset),
-                                    flags: Some(0),
-                                    body: Some(buf[..n].to_vec()),
+                                    offset: Some(chunk.offset),
+                                    flags: Some(if chunk.is_last { 1 } else { 0 }),
+                                    body: Some(chunk.data),
                                 }),
                                 control_message: None,
                             }),
                             ..Default::default()
                         }),
                     };
-                    send_encrypted_offline(&mut stream, &mut session, &chunk_frame).await?;
-                    offset += n as i64;
-                    sent_total += n as u64;
-
-                    if let Some(speed) = tracker.record(n as u64) {
-                        let rem = total_bytes.saturating_sub(sent_total);
-                        let eta = if speed > 1.0 { (rem as f64 / speed).ceil() as u64 } else { 0 };
-                        self.update_transfer_progress(&transfer_id, idx, name, sent_total, speed, eta);
+                    match session.encrypt_framed(frame.encode_to_vec()) {
+                        Ok(framed) => {
+                            if enc_tx.send(Ok((meta, framed))).await.is_err() {
+                                return Err("傳送工作已中止".to_string());
+                            }
+                        }
+                        Err(e) => {
+                            let _ = enc_tx.send(Err(e.clone())).await;
+                            return Err(e);
+                        }
                     }
                 }
+                Ok::<D2DSession, String>(session)
+            });
 
-                // Final empty LAST_CHUNK
-                let end_frame = OfflineFrame {
-                    version: Some(1),
-                    v1: Some(OfflineV1Frame {
-                        r#type: Some(offline_type::PAYLOAD_TRANSFER),
-                        payload_transfer: Some(PayloadTransferFrame {
-                            packet_type: Some(1),
-                            payload_header: Some(PayloadHeader {
-                                id: Some(pid),
-                                r#type: Some(2),
-                                total_size: Some(*size as i64),
-                                is_sensitive: Some(false),
-                                file_name: Some(name.clone()),
-                                parent_folder: None,
-                            }),
-                            payload_chunk: Some(PayloadChunk {
-                                offset: Some(offset),
-                                flags: Some(1), // LAST_CHUNK
-                                body: Some(vec![]),
-                            }),
-                            control_message: None,
-                        }),
-                        ..Default::default()
-                    }),
-                };
-                send_encrypted_offline(&mut stream, &mut session, &end_frame).await?;
-                self.update_transfer_progress(&transfer_id, idx + 1, name, sent_total, tracker.smoothed_bps, 0);
+            let mut last_out_ui_emit = Instant::now();
+            while let Some(item) = enc_rx.recv().await {
+                if cancel_flag.load(Ordering::SeqCst) {
+                    self.update_transfer_status(&transfer_id, TransferStatus::Cancelled, None);
+                    return Ok(());
+                }
+                let (meta, framed) = item?;
+                stream
+                    .write_all(&framed)
+                    .await
+                    .map_err(|e| format!("send offline frame: {e}"))?;
+
+                if meta.is_last {
+                    if meta.file_idx + 1 >= total_files_count
+                        || last_out_ui_emit.elapsed() >= Duration::from_millis(200)
+                    {
+                        self.update_transfer_progress(
+                            &transfer_id,
+                            meta.file_idx + 1,
+                            &meta.name,
+                            sent_total,
+                            tracker.smoothed_bps,
+                            0,
+                        );
+                        last_out_ui_emit = Instant::now();
+                    }
+                } else {
+                    sent_total += meta.data_len;
+                    if let Some(speed) = tracker.record(meta.data_len) {
+                        let rem = total_bytes.saturating_sub(sent_total);
+                        let eta = if speed > 1.0 { (rem as f64 / speed).ceil() as u64 } else { 0 };
+                        self.update_transfer_progress(
+                            &transfer_id,
+                            meta.file_idx,
+                            &meta.name,
+                            sent_total,
+                            speed,
+                            eta,
+                        );
+                        last_out_ui_emit = Instant::now();
+                    }
+                }
             }
+
+            let mut session = enc_handle
+                .await
+                .map_err(|e| format!("加密工作異常: {e}"))??;
 
             // Gracefully notify peer and wait briefly for peer to finish reading / ack disconnect
             let disc = OfflineFrame {
@@ -791,6 +912,7 @@ impl Engine {
     }
 
     async fn handle_incoming(self: Arc<Self>, mut stream: TcpStream) {
+        let _ = stream.set_nodelay(true);
         debug_log("handle_incoming: new TCP connection");
         let Ok(Ok(req_raw)) = tokio::time::timeout(
             Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
@@ -897,7 +1019,7 @@ impl Engine {
         let mut transfer_id_opt: Option<String> = None;
         let mut cancel_flag_opt: Option<Arc<AtomicBool>> = None;
         let mut expected_files_meta: HashMap<i64, (String, u64)> = HashMap::new();
-        let mut open_files: HashMap<i64, (BufWriter<File>, u64, u64)> = HashMap::new();
+        let mut open_files_state: HashMap<i64, (u64, u64)> = HashMap::new();
         let mut tracker = SpeedTracker::new();
         let mut total_bytes: u64 = 0;
         let mut recv_total: u64 = 0;
@@ -905,6 +1027,81 @@ impl Engine {
         let mut expected_files: usize = 0;
         let save_root = PathBuf::from(&save_dir);
         let _ = fs::create_dir_all(&save_root).await;
+
+        const WRITE_WORKERS: usize = 8;
+        enum IncomingWriteCmd {
+            Open { pid: i64, name: String, declared_size: u64 },
+            Write { pid: i64, data: Vec<u8> },
+            Close { pid: i64 },
+        }
+
+        let mut write_txs: Vec<mpsc::Sender<IncomingWriteCmd>> = Vec::with_capacity(WRITE_WORKERS);
+        let mut writer_handles: Vec<std::thread::JoinHandle<Result<(), String>>> = Vec::with_capacity(WRITE_WORKERS);
+        for _ in 0..WRITE_WORKERS {
+            let (tx, mut rx) = mpsc::channel::<IncomingWriteCmd>(64);
+            let worker_root = save_root.clone();
+            let handle = std::thread::spawn(move || {
+                use std::io::Write;
+                let mut writers: HashMap<i64, std::io::BufWriter<std::fs::File>> = HashMap::new();
+                while let Some(cmd) = rx.blocking_recv() {
+                    match cmd {
+                        IncomingWriteCmd::Open { pid, name, declared_size } => {
+                            let f = open_unique_file_sync(&worker_root, &name)?;
+                            let cap = (declared_size as usize).clamp(4096, 2 * 1024 * 1024);
+                            writers.insert(pid, std::io::BufWriter::with_capacity(cap, f));
+                        }
+                        IncomingWriteCmd::Write { pid, data } => {
+                            if let Some(writer) = writers.get_mut(&pid) {
+                                writer
+                                    .write_all(&data)
+                                    .map_err(|e| format!("寫入失敗: {e}"))?;
+                            }
+                        }
+                        IncomingWriteCmd::Close { pid } => {
+                            if let Some(mut writer) = writers.remove(&pid) {
+                                writer
+                                    .flush()
+                                    .map_err(|e| format!("寫入緩衝失敗: {e}"))?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            });
+            write_txs.push(tx);
+            writer_handles.push(handle);
+        }
+        let mut write_txs_opt = Some(write_txs);
+        let mut writer_handles_opt = Some(writer_handles);
+        let mut last_file_ui_emit = Instant::now();
+
+        let (tcp_read, mut tcp_write) = stream.into_split();
+        let (frame_tx, mut frame_rx) = mpsc::channel::<Result<Vec<u8>, String>>(64);
+        tokio::spawn(async move {
+            let mut buf_reader = BufReader::with_capacity(2 * 1024 * 1024, tcp_read);
+            loop {
+                match tokio::time::timeout(
+                    Duration::from_secs(IO_TIMEOUT_SECS),
+                    read_frame(&mut buf_reader),
+                )
+                .await
+                {
+                    Ok(Ok(raw)) => {
+                        if frame_tx.send(Ok(raw)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        let _ = frame_tx.send(Err(format!("read offline frame: {e}"))).await;
+                        break;
+                    }
+                    Err(_) => {
+                        let _ = frame_tx.send(Err("TIMEOUT".to_string())).await;
+                        break;
+                    }
+                }
+            }
+        });
 
         loop {
             if let Some(cf) = &cancel_flag_opt {
@@ -915,15 +1112,19 @@ impl Engine {
                     break;
                 }
             }
-            let frame = match tokio::time::timeout(
-                Duration::from_secs(IO_TIMEOUT_SECS),
-                recv_encrypted_offline(&mut stream, &mut session),
-            )
-            .await
-            {
-                Ok(Ok(f)) => f,
-                Ok(Err(e)) => {
-                    debug_log(&format!("handle_incoming: recv_encrypted_offline ended: {e}"));
+            let mut raw = match frame_rx.recv().await {
+                Some(Ok(r)) => r,
+                Some(Err(e)) if e == "TIMEOUT" => {
+                    debug_log("handle_incoming: read timed out");
+                    if let Some(tid) = &transfer_id_opt {
+                        if files_done < expected_files {
+                            self.update_transfer_status(tid, TransferStatus::Failed, Some("連線讀取逾時".into()));
+                        }
+                    }
+                    break;
+                }
+                Some(Err(e)) => {
+                    debug_log(&format!("handle_incoming: read_frame ended: {e}"));
                     if let Some(tid) = &transfer_id_opt {
                         if files_done < expected_files {
                             self.update_transfer_status(tid, TransferStatus::Failed, Some(e));
@@ -931,11 +1132,27 @@ impl Engine {
                     }
                     break;
                 }
-                Err(_) => {
-                    debug_log("handle_incoming: read timed out");
+                None => {
                     if let Some(tid) = &transfer_id_opt {
                         if files_done < expected_files {
-                            self.update_transfer_status(tid, TransferStatus::Failed, Some("連線讀取逾時".into()));
+                            self.update_transfer_status(tid, TransferStatus::Failed, Some("連線已中斷".into()));
+                        }
+                    }
+                    break;
+                }
+            };
+            let frame = match session
+                .decrypt_frame_in_place(&mut raw)
+                .and_then(|plain| {
+                    OfflineFrame::decode(plain)
+                        .map_err(|e| format!("decode offline frame: {e}"))
+                }) {
+                Ok(f) => f,
+                Err(e) => {
+                    debug_log(&format!("handle_incoming: decrypt/decode ended: {e}"));
+                    if let Some(tid) = &transfer_id_opt {
+                        if files_done < expected_files {
+                            self.update_transfer_status(tid, TransferStatus::Failed, Some(e));
                         }
                     }
                     break;
@@ -958,7 +1175,7 @@ impl Engine {
                             ..Default::default()
                         }),
                     };
-                    let _ = send_encrypted_offline(&mut stream, &mut session, &ka).await;
+                    let _ = send_encrypted_offline(&mut tcp_write, &mut session, &ka).await;
                 }
                 continue;
             }
@@ -1011,7 +1228,7 @@ impl Engine {
                                 ..Default::default()
                             }),
                         };
-                        let _ = send_sharing_bytes(&mut stream, &mut session, &pke).await;
+                        let _ = send_sharing_bytes(&mut tcp_write, &mut session, &pke).await;
                     } else if st == sharing_type::PAIRED_KEY_RESULT {
                         if !paired_done {
                             paired_done = true;
@@ -1023,7 +1240,7 @@ impl Engine {
                                     ..Default::default()
                                 }),
                             };
-                            let _ = send_sharing_bytes(&mut stream, &mut session, &pkr).await;
+                            let _ = send_sharing_bytes(&mut tcp_write, &mut session, &pkr).await;
                         }
                     } else if st == sharing_type::INTRODUCTION {
                         let Some(intro) = sf.v1.and_then(|v| v.introduction) else { continue };
@@ -1106,7 +1323,7 @@ impl Engine {
                                 ..Default::default()
                             }),
                         };
-                        if send_sharing_bytes(&mut stream, &mut session, &resp_frame).await.is_err() {
+                        if send_sharing_bytes(&mut tcp_write, &mut session, &resp_frame).await.is_err() {
                             self.update_transfer_status(&transfer_id, TransferStatus::Failed, Some("傳送確認回應失敗".into()));
                             break;
                         }
@@ -1137,31 +1354,37 @@ impl Engine {
                     break;
                 };
 
-                if !open_files.contains_key(&pid) {
-                    match safe_unique_dest(&save_root, &name).await {
-                        Ok(dest) => {
-                            if let Some(parent) = dest.parent() {
-                                let _ = fs::create_dir_all(parent).await;
-                            }
-                            match File::create(&dest).await {
-                                Ok(f) => {
-                                    open_files.insert(pid, (BufWriter::with_capacity(2 * 1024 * 1024, f), 0, declared_size));
+                let worker_idx = (pid as u64 as usize) % WRITE_WORKERS;
+                if !open_files_state.contains_key(&pid) {
+                    open_files_state.insert(pid, (0, declared_size));
+                    if let Some(txs) = write_txs_opt.as_ref() {
+                        if txs[worker_idx]
+                            .send(IncomingWriteCmd::Open {
+                                pid,
+                                name: name.clone(),
+                                declared_size,
+                            })
+                            .await
+                            .is_err()
+                        {
+                            drop(write_txs_opt.take());
+                            let mut err_msg = "建立檔案失敗".to_string();
+                            if let Some(handles) = writer_handles_opt.take() {
+                                for h in handles {
+                                    if let Ok(Err(e)) = h.join() {
+                                        err_msg = e;
+                                        break;
+                                    }
                                 }
-                                Err(e) => {
-                                    self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("建立檔案失敗: {e}")));
-                                    break;
-                                }
                             }
-                        }
-                        Err(e) => {
-                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(e));
+                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(err_msg));
                             break;
                         }
                     }
                 }
 
                 let chunk_offset = chunk.offset.unwrap_or(-1);
-                let Some((writer, received_bytes, max_size)) = open_files.get_mut(&pid) else {
+                let Some((received_bytes, max_size)) = open_files_state.get_mut(&pid) else {
                     continue;
                 };
 
@@ -1175,39 +1398,127 @@ impl Engine {
                         self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("接收資料量超過宣稱檔案大小".into()));
                         break;
                     }
-                    if let Err(e) = writer.write_all(&body).await {
-                        self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入失敗: {e}")));
-                        break;
+                    let body_len = body.len() as u64;
+                    if let Some(txs) = write_txs_opt.as_ref() {
+                        if txs[worker_idx].send(IncomingWriteCmd::Write { pid, data: body }).await.is_err() {
+                            drop(write_txs_opt.take());
+                            let mut err_msg = "寫入失敗".to_string();
+                            if let Some(handles) = writer_handles_opt.take() {
+                                for h in handles {
+                                    if let Ok(Err(e)) = h.join() {
+                                        err_msg = e;
+                                        break;
+                                    }
+                                }
+                            }
+                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(err_msg));
+                            break;
+                        }
                     }
                     *received_bytes = next_bytes;
-                    recv_total += body.len() as u64;
-                    if let Some(speed) = tracker.record(body.len() as u64) {
+                    recv_total += body_len;
+                    if let Some(speed) = tracker.record(body_len) {
                         let rem = total_bytes.saturating_sub(recv_total);
                         let eta = if speed > 1.0 { (rem as f64 / speed).ceil() as u64 } else { 0 };
                         self.update_transfer_progress(transfer_id, files_done, &name, recv_total, speed, eta);
+                        last_file_ui_emit = Instant::now();
                     }
                 }
 
                 if (flags & 1) != 0 {
-                    if let Some((mut writer, received_bytes, max_size)) = open_files.remove(&pid) {
+                    if let Some((received_bytes, max_size)) = open_files_state.remove(&pid) {
                         if received_bytes != max_size {
                             self.update_transfer_status(transfer_id, TransferStatus::Failed, Some("檔案接收不完整（實際大小與宣稱不符）".into()));
                             break;
                         }
-                        if let Err(e) = writer.flush().await {
-                            self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入緩衝失敗: {e}")));
-                            break;
+                        if let Some(txs) = write_txs_opt.as_ref() {
+                            if txs[worker_idx].send(IncomingWriteCmd::Close { pid }).await.is_err() {
+                                drop(write_txs_opt.take());
+                                let mut err_msg = "寫入緩衝失敗".to_string();
+                                if let Some(handles) = writer_handles_opt.take() {
+                                    for h in handles {
+                                        if let Ok(Err(e)) = h.join() {
+                                            err_msg = e;
+                                            break;
+                                        }
+                                    }
+                                }
+                                self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(err_msg));
+                                break;
+                            }
                         }
-                        let _ = writer.shutdown().await;
                     }
                     files_done += 1;
-                    self.update_transfer_progress(transfer_id, files_done, &name, recv_total, tracker.smoothed_bps, 0);
+                    if files_done >= expected_files || last_file_ui_emit.elapsed() >= Duration::from_millis(200) {
+                        self.update_transfer_progress(transfer_id, files_done, &name, recv_total, tracker.smoothed_bps, 0);
+                        last_file_ui_emit = Instant::now();
+                    }
                     if files_done >= expected_files && expected_files > 0 {
+                        drop(write_txs_opt.take());
+                        if let Some(handles) = writer_handles_opt.take() {
+                            let join_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+                                for h in handles {
+                                    match h.join() {
+                                        Ok(Ok(())) => {}
+                                        Ok(Err(e)) => return Err(e),
+                                        Err(_) => return Err("寫入執行緒異常終止".into()),
+                                    }
+                                }
+                                Ok(())
+                            })
+                            .await;
+                            match join_res {
+                                Ok(Ok(())) => {}
+                                Ok(Err(e)) => {
+                                    self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(e));
+                                    break;
+                                }
+                                Err(e) => {
+                                    self.update_transfer_status(transfer_id, TransferStatus::Failed, Some(format!("寫入工作異常: {e}")));
+                                    break;
+                                }
+                            }
+                        }
                         self.update_transfer_status(transfer_id, TransferStatus::Completed, None);
+                        // Wait briefly for peer's DISCONNECTION frame and ack cleanly
+                        let _ = tokio::time::timeout(Duration::from_millis(1500), async {
+                            while let Some(Ok(raw)) = frame_rx.recv().await {
+                                if let Ok(plain) = session.decrypt_frame(&raw) {
+                                    if let Ok(f) = OfflineFrame::decode(plain.as_slice()) {
+                                        if f.v1.as_ref().and_then(|v| v.r#type) == Some(offline_type::DISCONNECTION) {
+                                            let ack = OfflineFrame {
+                                                version: Some(1),
+                                                v1: Some(OfflineV1Frame {
+                                                    r#type: Some(offline_type::DISCONNECTION),
+                                                    disconnection: Some(DisconnectionFrame {
+                                                        request_safe_to_disconnect: Some(false),
+                                                        ack_safe_to_disconnect: Some(true),
+                                                    }),
+                                                    ..Default::default()
+                                                }),
+                                            };
+                                            let _ = send_encrypted_offline(&mut tcp_write, &mut session, &ack).await;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                        .await;
                         break;
                     }
                 }
             }
+        }
+
+        drop(write_txs_opt.take());
+        if let Some(handles) = writer_handles_opt.take() {
+            let _ = tokio::task::spawn_blocking(move || {
+                for h in handles {
+                    let _ = h.join();
+                }
+            })
+            .await;
         }
 
         if let Some(tid) = &transfer_id_opt {
@@ -1284,13 +1595,14 @@ fn debug_log(msg: &str) {
     }
 }
 
-async fn send_encrypted_offline(
-    stream: &mut TcpStream,
+async fn send_encrypted_offline<W: AsyncWrite + Unpin>(
+    stream: &mut W,
     session: &mut D2DSession,
     frame: &OfflineFrame,
 ) -> Result<(), String> {
-    let enc = session.encrypt_frame(&frame.encode_to_vec())?;
-    write_frame(stream, &enc)
+    let framed = session.encrypt_framed(frame.encode_to_vec())?;
+    stream
+        .write_all(&framed)
         .await
         .map_err(|e| format!("send offline frame: {e}"))
 }
@@ -1299,15 +1611,15 @@ async fn recv_encrypted_offline(
     stream: &mut TcpStream,
     session: &mut D2DSession,
 ) -> Result<OfflineFrame, String> {
-    let raw = read_frame(stream)
+    let mut raw = read_frame(stream)
         .await
         .map_err(|e| format!("read offline frame: {e}"))?;
-    let plain = session.decrypt_frame(&raw)?;
-    OfflineFrame::decode(plain.as_slice()).map_err(|e| format!("decode offline frame: {e}"))
+    let plain = session.decrypt_frame_in_place(&mut raw)?;
+    OfflineFrame::decode(plain).map_err(|e| format!("decode offline frame: {e}"))
 }
 
-async fn send_sharing_bytes(
-    stream: &mut TcpStream,
+async fn send_sharing_bytes<W: AsyncWrite + Unpin>(
+    stream: &mut W,
     session: &mut D2DSession,
     sharing: &SharingFrame,
 ) -> Result<(), String> {
@@ -1493,7 +1805,7 @@ fn collect_files(paths: &[String]) -> Result<Vec<(PathBuf, String, u64)>, String
     Ok(out)
 }
 
-async fn safe_unique_dest(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+fn open_unique_file_sync(root: &Path, rel_path: &str) -> Result<std::fs::File, String> {
     let mut clean = PathBuf::new();
     for comp in Path::new(rel_path).components() {
         if let Component::Normal(s) = comp {
@@ -1504,9 +1816,21 @@ async fn safe_unique_dest(root: &Path, rel_path: &str) -> Result<PathBuf, String
         clean.push("received_file");
     }
     let candidate = root.join(&clean);
-    if !fs::try_exists(&candidate).await.unwrap_or(false) {
-        return Ok(candidate);
+    if let Some(parent) = candidate.parent() {
+        if parent != root {
+            let _ = std::fs::create_dir_all(parent);
+        }
     }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&candidate)
+    {
+        Ok(f) => return Ok(f),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("建立檔案失敗: {e}")),
+    }
+
     let stem = candidate
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -1518,8 +1842,14 @@ async fn safe_unique_dest(root: &Path, rel_path: &str) -> Result<PathBuf, String
     let parent = candidate.parent().unwrap_or(root);
     for i in 1..10000 {
         let next = parent.join(format!("{} ({}){}", stem, i, ext));
-        if !fs::try_exists(&next).await.unwrap_or(false) {
-            return Ok(next);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&next)
+        {
+            Ok(f) => return Ok(f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("建立檔案失敗: {e}")),
         }
     }
     Err("無法建立唯一檔名".into())

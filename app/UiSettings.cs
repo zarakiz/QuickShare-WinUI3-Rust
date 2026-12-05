@@ -16,6 +16,11 @@ public sealed class UiSettings
     public bool StartMinimizedToTray { get; set; }
     public ReceiveBehavior ReceiveBehavior { get; set; } = ReceiveBehavior.ShowWindow;
     public bool? IsDarkMode { get; set; }
+    public bool AutoCheckUpdates { get; set; }
+    public long LastUpdateCheckUnix { get; set; }
+    public double FloatingOpacity { get; set; } = 0.95;
+    public int? FloatingX { get; set; }
+    public int? FloatingY { get; set; }
 
     public static string GetDataFolder()
     {

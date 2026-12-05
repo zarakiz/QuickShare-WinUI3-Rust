@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -19,6 +20,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly NativeCore.StateCallback _callbackDelegate;
     private readonly List<string> _stagedPaths = new();
+    private readonly ObservableCollection<TransferSnapshot> _transfers = new();
     private readonly TrayIcon _trayIcon;
     private readonly UiSettings _uiSettings;
     private readonly HashSet<string> _notifiedIncomingIds = new();
@@ -38,6 +40,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        TransfersList.ItemsSource = _transfers;
 
         AppWindow.Changed += (_, args) =>
         {
@@ -51,11 +54,16 @@ public sealed partial class MainWindow : Window
                     AppWindow.Resize(new Windows.Graphics.SizeInt32(w, h));
                 }
             }
+            if ((args.DidVisibilityChange || args.DidPresenterChange) && IsMainWindowVisible())
+            {
+                _floatingWindow?.HideFloating();
+            }
         };
 
         _uiSettings = UiSettings.Load();
         _suppressVisEvent = true;
         StartMinimizedCheckBox.IsChecked = _uiSettings.StartMinimizedToTray;
+        AutoUpdateCheckBox.IsChecked = _uiSettings.AutoCheckUpdates;
         SelectReceiveBehaviorItem(_uiSettings.ReceiveBehavior);
         _suppressVisEvent = false;
 
@@ -92,6 +100,7 @@ public sealed partial class MainWindow : Window
             _floatingWindow?.ForceClose();
             _trayIcon.Dispose();
             NativeCore.qs_shutdown();
+            (Application.Current as App)?.ReleaseSingleInstance();
         };
 
         var initial = NativeCore.GetSnapshot();
@@ -99,6 +108,8 @@ public sealed partial class MainWindow : Window
         {
             ApplySnapshot(initial);
         }
+
+        _ = CheckDailyAutoUpdateAsync();
     }
 
     private void SelectReceiveBehaviorItem(ReceiveBehavior behavior)
@@ -158,11 +169,31 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    public void ActivateFromExternal()
+    {
+        ShowAndActivate();
+    }
+
+    private bool IsMainWindowVisible()
+    {
+        if (!AppWindow.IsVisible) return false;
+        if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized)
+        {
+            return false;
+        }
+        return true;
+    }
+
     private void ShowAndActivate()
     {
+        if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized)
+        {
+            p.Restore();
+        }
         AppWindow.Show();
         Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(this));
+        _floatingWindow?.HideFloating();
     }
 
     private void ExitApplication()
@@ -171,6 +202,7 @@ public sealed partial class MainWindow : Window
         _floatingWindow?.ForceClose();
         _trayIcon.Dispose();
         NativeCore.qs_shutdown();
+        (Application.Current as App)?.ReleaseSingleInstance();
         Close();
     }
 
@@ -233,16 +265,51 @@ public sealed partial class MainWindow : Window
     {
         if (transfers.Count == 0)
         {
+            _transfers.Clear();
             IdleStatusPanel.Visibility = Visibility.Visible;
             TransfersList.Visibility = Visibility.Collapsed;
-            TransfersList.ItemsSource = null;
             _floatingWindow?.HideFloating();
             return;
         }
 
         IdleStatusPanel.Visibility = Visibility.Collapsed;
         TransfersList.Visibility = Visibility.Visible;
-        TransfersList.ItemsSource = transfers;
+
+        var incomingIds = new HashSet<string>(transfers.Select(t => t.TransferId));
+        for (int i = _transfers.Count - 1; i >= 0; i--)
+        {
+            if (!incomingIds.Contains(_transfers[i].TransferId))
+            {
+                _transfers.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < transfers.Count; i++)
+        {
+            var src = transfers[i];
+            int existingIdx = -1;
+            for (int j = 0; j < _transfers.Count; j++)
+            {
+                if (_transfers[j].TransferId == src.TransferId)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx >= 0)
+            {
+                _transfers[existingIdx].UpdateFrom(src);
+                if (existingIdx != i)
+                {
+                    _transfers.Move(existingIdx, i);
+                }
+            }
+            else
+            {
+                _transfers.Insert(i, src);
+            }
+        }
 
         HandleIncomingTransferBehavior(transfers);
     }
@@ -281,18 +348,41 @@ public sealed partial class MainWindow : Window
 
         if (behavior == ReceiveBehavior.FloatingWindow)
         {
+            IntPtr mainHwnd = WindowNative.GetWindowHandle(this);
+            IntPtr floatHwnd = _floatingWindow != null ? WindowNative.GetWindowHandle(_floatingWindow) : IntPtr.Zero;
+            if (IsMainWindowVisible() || FullscreenDetector.IsFullscreenAppActive(mainHwnd, floatHwnd))
+            {
+                _floatingWindow?.HideFloating();
+                return;
+            }
+
             var target = incoming.FirstOrDefault(t => !t.IsFinished && !_dismissedFloatingIds.Contains(t.TransferId))
                       ?? incoming.LastOrDefault(t => !_dismissedFloatingIds.Contains(t.TransferId));
 
             if (target != null)
             {
-                _floatingWindow ??= new FloatingTransferWindow(closedId =>
-                {
-                    if (!string.IsNullOrEmpty(closedId))
+                _floatingWindow ??= new FloatingTransferWindow(
+                    _uiSettings.FloatingOpacity,
+                    _uiSettings.FloatingX,
+                    _uiSettings.FloatingY,
+                    closedId =>
                     {
-                        _dismissedFloatingIds.Add(closedId);
-                    }
-                });
+                        if (!string.IsNullOrEmpty(closedId))
+                        {
+                            _dismissedFloatingIds.Add(closedId);
+                        }
+                    },
+                    opacity =>
+                    {
+                        _uiSettings.FloatingOpacity = opacity;
+                        _uiSettings.Save();
+                    },
+                    (x, y) =>
+                    {
+                        _uiSettings.FloatingX = x;
+                        _uiSettings.FloatingY = y;
+                        _uiSettings.Save();
+                    });
                 _floatingWindow.SetTheme(_isDarkMode ? ElementTheme.Dark : ElementTheme.Light);
                 _floatingWindow.UpdateTransfer(target, _lastSnapshot?.SaveDir);
                 _floatingWindow.ShowFloating();
@@ -465,12 +555,12 @@ public sealed partial class MainWindow : Window
 
         if (isDark)
         {
-            ThemeTrackBorder.Background = new SolidColorBrush(Colors.White);
-            ThemeTrackBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 208, 208, 208));
-            ThemeThumbBorder.Background = new SolidColorBrush(Color.FromArgb(255, 17, 17, 17));
+            ThemeTrackBorder.Background = new SolidColorBrush(Color.FromArgb(255, 51, 53, 56)); // #333538
+            ThemeTrackBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 74, 77, 82)); // #4A4D52
+            ThemeThumbBorder.Background = new SolidColorBrush(Color.FromArgb(255, 216, 220, 226)); // #D8DCE2
             ThemeThumbBorder.HorizontalAlignment = HorizontalAlignment.Right;
             ThemeThumbIcon.Glyph = "\uE708";
-            ThemeThumbIcon.Foreground = new SolidColorBrush(Colors.White);
+            ThemeThumbIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 28, 31, 36));
         }
         else
         {
@@ -532,6 +622,116 @@ public sealed partial class MainWindow : Window
     private void CloseAboutBtn_Click(object sender, RoutedEventArgs e)
     {
         AboutOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void AutoUpdateCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressVisEvent) return;
+        _uiSettings.AutoCheckUpdates = AutoUpdateCheckBox.IsChecked == true;
+        _uiSettings.Save();
+    }
+
+    private async void CheckUpdateBtn_Click(object sender, RoutedEventArgs e)
+    {
+        await RunUpdateCheckAsync(userInitiated: true);
+    }
+
+    private async Task CheckDailyAutoUpdateAsync()
+    {
+        await Task.Delay(4000);
+        if (!_uiSettings.AutoCheckUpdates) return;
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (now - _uiSettings.LastUpdateCheckUnix < 86400) return;
+
+        await RunUpdateCheckAsync(userInitiated: false);
+    }
+
+    private async Task RunUpdateCheckAsync(bool userInitiated)
+    {
+        if (userInitiated)
+        {
+            CheckUpdateBtn.IsEnabled = false;
+            UpdateStatusText.Visibility = Visibility.Visible;
+            UpdateStatusText.Text = "正在檢查更新...";
+        }
+
+        var result = await UpdateService.CheckForUpdatesAsync();
+        _uiSettings.LastUpdateCheckUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _uiSettings.Save();
+
+        if (userInitiated)
+        {
+            CheckUpdateBtn.IsEnabled = true;
+        }
+
+        if (!string.IsNullOrEmpty(result.Error))
+        {
+            if (userInitiated)
+            {
+                UpdateStatusText.Visibility = Visibility.Visible;
+                UpdateStatusText.Text = result.Error;
+            }
+            return;
+        }
+
+        if (!result.HasUpdate || string.IsNullOrEmpty(result.DownloadUrl))
+        {
+            if (userInitiated)
+            {
+                UpdateStatusText.Visibility = Visibility.Visible;
+                UpdateStatusText.Text = $"目前已經是最新版本 (v{UpdateService.CurrentVersion})";
+            }
+            return;
+        }
+
+        if (userInitiated)
+        {
+            UpdateStatusText.Visibility = Visibility.Visible;
+            UpdateStatusText.Text = $"發現新版本 v{result.LatestVersion}";
+        }
+
+        if (!userInitiated && !IsMainWindowVisible())
+        {
+            ShowAndActivate();
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = $"發現新版本 v{result.LatestVersion}",
+            Content = $"目前版本為 v{UpdateService.CurrentVersion}，是否立即下載並無痛更新？（完成後將自動重啟）",
+            PrimaryButtonText = "立即更新",
+            CloseButtonText = "稍後",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Content.XamlRoot
+        };
+
+        var choice = await dialog.ShowAsync();
+        if (choice == ContentDialogResult.Primary)
+        {
+            if (userInitiated)
+            {
+                CheckUpdateBtn.IsEnabled = false;
+            }
+            string? err = await UpdateService.DownloadAndLaunchUpdaterAsync(
+                result.DownloadUrl,
+                msg => DispatcherQueue.TryEnqueue(() =>
+                {
+                    UpdateStatusText.Visibility = Visibility.Visible;
+                    UpdateStatusText.Text = msg;
+                }));
+
+            if (err == null)
+            {
+                ExitApplication();
+            }
+            else
+            {
+                CheckUpdateBtn.IsEnabled = true;
+                UpdateStatusText.Visibility = Visibility.Visible;
+                UpdateStatusText.Text = err;
+            }
+        }
     }
 
     private void OpenGitHubBtn_Click(object sender, RoutedEventArgs e)
